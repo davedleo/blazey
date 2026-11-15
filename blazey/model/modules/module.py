@@ -1,98 +1,264 @@
-from abc import ABC, abstractmethod 
+from abc import ABC, abstractmethod
+from itertools import count
+from typing import Any
 
 import numpy as np
 
 
-class Module(ABC): 
+DTYPE = np.float32
 
-    def __init__(self, name: str): 
-        self._type = f"module.{name}"
-        self._module_type = name.split(".")[0]
-        self._is_layer = self._module_type == "layer"
+
+class Module(ABC):
+    """
+    Base node of the computational graph.
+
+    Identity:
+        - type: concrete class identifier (e.g. "layer.linear"), set at class definition
+        - kind: family of the module (layer, activation, flow, loss), derived from type
+        - id: unique runtime identifier, never reused within the process
+        - name: human readable identifier, unique within a model (assigned by the user or the model)
+
+    Graph:
+        - prev: ordered inputs, prev[i] feeds the i-th argument of function (duplicates allowed)
+        - next: consumers of the output, each one sends back a gradient contribution
+
+    Backpropagation (modules visited in reverse topological order):
+        1. each consumer in next calls accumulate(d) on this module, contributions are summed into self.dy
+        2. backward() runs once on the total: gradients(self.dy) returns one gradient per input
+        3. each input gradient is pushed to the matching prev module via accumulate
+        Losses start the chain (dy is None), multiple losses are summed naturally at shared modules.
+
+    Subclasses are declared as `class Linear(Module, type="layer.linear")` and implement
+    `function` (forward math) and `gradients` (input gradients + parameter gradients accumulation).
+    """
+
+    _registry: dict[str, type["Module"]] = dict()
+    _ids = count()
+
+    _type: str = "module"
+    _kind: str = "module"
+
+    def __init_subclass__(cls, type: str | None = None, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if type is not None:
+            if type in Module._registry:
+                raise ValueError(f"module type '{type}' already registered")
+            cls._type = type
+            cls._kind = type.split(".")[0]
+            Module._registry[type] = cls
+
+    def __init__(self, name: str | None = None):
+        self._id: int = next(Module._ids)
+        self._name: str | None = name
         self._is_training: bool = False
-        self.next: dict[str, "Module"] = dict()
-        self.prev: dict[str, "Module"] = dict()
-        self.x = np.ndarray | tuple[np.ndarray, ...] | None = None
-        self.y = np.ndarray | tuple[np.ndarray, ...] | None = None
-        self.dy = np.ndarray | tuple[np.ndarray, ...] | None = None
+
+        self.prev: list["Module"] = list()
+        self.next: list["Module"] = list()
+
+        self.x: tuple[np.ndarray, ...] | None = None
+        self.y: np.ndarray | None = None
+        self.dy: np.ndarray | None = None
+
         self.params: dict[str, np.ndarray] = dict()
         self.buffers: dict[str, np.ndarray] = dict()
         self.grads: dict[str, np.ndarray] = dict()
 
-    def __str__(self) -> str: 
-        return ".".join([s for s in self._type.split(".")])
+    def __str__(self) -> str:
+        return f"{self._name or self._type}#{self._id}"
 
-    def __repr__(self) -> str: 
-        return self.__str__()
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}(type={self._type}, name={self._name}, id={self._id})"
 
-    @property 
-    def type(self) -> str: 
+    # ------------------------------------------------------------------ identity
+
+    @property
+    def id(self) -> int:
+        """Unique runtime identifier (process-wide counter). Not stable across runs: never use it as a save key."""
+        return self._id
+
+    @property
+    def name(self) -> str | None:
+        """Readable identifier, unique within a model. Stable across runs: used as key for saving."""
+        return self._name
+
+    @name.setter
+    def name(self, name: str):
+        self._name = name
+
+    @property
+    def type(self) -> str:
+        """Concrete class identifier, e.g. "layer.linear"."""
         return self._type
 
-    @abstractmethod
-    def function(self, **x: np.ndarray) -> np.ndarray | tuple[np.ndarray]: 
-        pass 
+    @property
+    def kind(self) -> str:
+        """Family of the module: the first segment of type (layer, activation, flow, loss)."""
+        return self._kind
+
+    @property
+    def is_training(self) -> bool:
+        """Whether forward caches inputs and outputs for backward."""
+        return self._is_training
+
+    @property
+    def has_params(self) -> bool:
+        """Whether the module owns trainable parameters."""
+        return len(self.params) > 0
+
+    @classmethod
+    def from_type(cls, key: str) -> "type[Module]":
+        """Returns the class registered under key (used to rebuild a saved model)."""
+        return Module._registry[key]
+
+    # ------------------------------------------------------------------ math (to implement)
 
     @abstractmethod
-    def gradients(self, **y: np.ndarray) -> np.ndarray | tuple[np.ndarray] | None: 
+    def function(self, *x: np.ndarray) -> np.ndarray:
+        """Forward math. Receives one array per element of prev, in order."""
         pass
 
-    def link(self, module: "Module"): 
-        # Loss is a sink and the previous module of a loss has to be one module only (use flow based modules for aggregating)
-        if module._module_type == "loss": 
-            module.prev = self 
+    @abstractmethod
+    def gradients(self, dy: np.ndarray | None) -> np.ndarray | tuple[np.ndarray, ...]:
+        """
+        Backward math. Reads self.x / self.y, accumulates (+=) into self.grads and
+        returns the gradient w.r.t. each input, in the same order as prev.
+        dy is None for losses (they are the source of backpropagation).
+        """
+        pass
 
-        else: 
-            if module not in self.next: 
-                self.next.append(module)
-            if self not in module.prev: 
-                module.prev.append(self)
+    def get_config(self) -> dict[str, Any]:
+        """JSON-serializable constructor arguments (override in subclasses)."""
+        return dict()
 
-    def forward(self, **x: np.ndarray) -> np.ndarray | tuple[np.ndarray]: 
-        y = self.function(x)
+    # ------------------------------------------------------------------ graph
 
-        if self._is_training: 
+    def link(self, module: "Module") -> "Module":
+        """self -> module. The order of the calls defines the order of module's inputs."""
+        if self._kind == "loss":
+            raise ValueError(f"{self} is a loss, it can't feed other modules")
+        if module._kind == "loss" and len(module.prev) == 1:
+            raise ValueError(f"{module} already has an input, aggregate with a flow module first")
+
+        self.next.append(module)
+        module.prev.append(self)
+
+        return module
+
+    # ------------------------------------------------------------------ propagation
+
+    def forward(self, *x: np.ndarray) -> np.ndarray:
+        """
+        Computes the output from one array per element of prev, in order.
+        In training mode, caches references (not copies) to the inputs (self.x) and the output (self.y).
+        """
+        y = self.function(*x)
+
+        if self._is_training:
             self.x = x
             self.y = y
 
         return y
 
-    def backward(self, **y: np.ndarray) -> np.ndarray | tuple[np.ndarray]: 
-        pass
+    def accumulate(self, dy: np.ndarray):
+        """Receives a gradient contribution from one of the next modules."""
+        if self.dy is None:
+            self.dy = dy
+        else:
+            # Not in place: dy may be shared (e.g. an add node returns the same array to every input)
+            self.dy = self.dy + dy
 
-    def train(self): 
-        self._is_training = True 
+    def backward(self) -> tuple[np.ndarray, ...] | None:
+        """
+        Computes the input gradients from the accumulated dy and dispatches them to prev.
+        Must be called in reverse topological order (handled by the model).
+        """
+        if self.x is None:
+            raise RuntimeError(f"{self} has no cached inputs, run forward in training mode first")
+        if self.dy is None and self._kind != "loss":
+            return None  # not on any path to the loss
 
-    def eval(self): 
-        self._is_training = False 
+        dx = self.gradients(self.dy)
+        if not isinstance(dx, tuple):
+            dx = (dx,)
 
-    def clear(self): 
-        self.x = None 
-        self.y = None 
-        self.dy = None 
-        if self._is_layer: 
-            self.grads = dict()
+        for module, d in zip(self.prev, dx):
+            module.accumulate(d)
 
-    def get_params(self) -> dict[str, np.ndarray]: 
-        return self.params
+        return dx
 
-    def get_buffers(self) -> dict[str, np.ndarray]: 
-        return self.buffers 
+    def train(self):
+        """Enables caching for backward."""
+        self._is_training = True
 
-    def get_grads(self) -> dict[str, np.ndarray]: 
-        return self.grads 
+    def eval(self):
+        """Disables caching and frees the cached arrays."""
+        self._is_training = False
+        self.clear()
 
-    def load_params(self, params: dict[str, np.ndarray]): 
-        for k, v in params: 
-            if k in self.params: 
-                self.params[k] = v 
+    def clear(self):
+        """Drops the cached x, y and dy (grads are kept, see zero_grads)."""
+        self.x = None
+        self.y = None
+        self.dy = None
 
-    def load_buffers(self, buffers: dict[str, np.ndarray]): 
-        for k, v in buffers: 
-            if k in self.buffers: 
-                self.buffers[k] = v
+    def zero_grads(self):
+        """Resets the gradients in place, keeping the references held by the optimizer valid."""
+        for g in self.grads.values():
+            g.fill(0)
 
-    def load_grads(self, grads: dict[str, np.ndarray]): 
-        for k, v in grads: 
-            if k in self.params: 
-                self.grads[k] = v 
+    # ------------------------------------------------------------------ state
+
+    def _add_param(self, key: str, value: np.ndarray):
+        """Registers a trainable parameter (cast to DTYPE) and its zero-initialized gradient."""
+        self.params[key] = np.ascontiguousarray(value, dtype=DTYPE)
+        self.grads[key] = np.zeros_like(self.params[key])
+
+    def _add_buffer(self, key: str, value: np.ndarray):
+        """Registers a non-trainable state array (e.g. running statistics), saved but never optimized."""
+        self.buffers[key] = np.ascontiguousarray(value, dtype=DTYPE)
+
+    @staticmethod
+    def _get(state: dict[str, np.ndarray], copy: bool) -> dict[str, np.ndarray]:
+        if copy:
+            return {k: v.copy() for k, v in state.items()}
+        return state
+
+    @staticmethod
+    def _load(state: dict[str, np.ndarray], values: dict[str, np.ndarray], strict: bool):
+        if strict:
+            missing = state.keys() - values.keys()
+            unexpected = values.keys() - state.keys()
+            if missing or unexpected:
+                raise KeyError(f"missing: {sorted(missing)}, unexpected: {sorted(unexpected)}")
+
+        for k, v in values.items():
+            if k not in state:
+                continue
+            if state[k].shape != v.shape:
+                raise ValueError(f"'{k}': expected shape {state[k].shape}, got {v.shape}")
+            # In place: keeps the references held by the optimizer valid
+            state[k][...] = v
+
+    def get_params(self, copy: bool = False) -> dict[str, np.ndarray]:
+        """Returns the parameters: the dict itself by default, independent copies if copy is True."""
+        return self._get(self.params, copy)
+
+    def get_buffers(self, copy: bool = False) -> dict[str, np.ndarray]:
+        """Returns the buffers: the dict itself by default, independent copies if copy is True."""
+        return self._get(self.buffers, copy)
+
+    def get_grads(self, copy: bool = False) -> dict[str, np.ndarray]:
+        """Returns the gradients: the dict itself by default, independent copies if copy is True."""
+        return self._get(self.grads, copy)
+
+    def load_params(self, params: dict[str, np.ndarray], strict: bool = True):
+        """
+        Copies values into the existing parameter arrays (in place).
+        strict: raises KeyError on missing or unexpected keys, otherwise unknown keys are ignored.
+        Raises ValueError on shape mismatch.
+        """
+        self._load(self.params, params, strict)
+
+    def load_buffers(self, buffers: dict[str, np.ndarray], strict: bool = True):
+        """Same as load_params, for buffers."""
+        self._load(self.buffers, buffers, strict)
