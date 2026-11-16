@@ -1,36 +1,106 @@
-from abc import ABC, abstractmethod 
+from abc import ABC, abstractmethod
+from math import prod
+from typing import Any
 
-import numpy as np 
+import numpy as np
 
 
-class Initializer(ABC): 
+class Initializer(ABC):
+    """
+    Base class of the parameter initializers used by layers.
 
-    def __init__(self, name: str | None = None): 
-        self._name: str | None = name 
+    Identity:
+        - type: concrete class identifier (e.g. "xavier_uniform"), set at class definition
 
-    def _fan_in(self, shape: tuple[int, ...]) -> int:
-        if len(shape) == 2:
-            fan_in = shape[0]
-        elif len(shape) == 3:
-            fan_in = shape[1] * shape[2]
-        elif len(shape) == 4:
-            fan_in = shape[1] * shape[2] * shape[3]
-        else:
-            raise ValueError()
-        return fan_in
+    Usage:
+        - layers accept an Initializer, a type string ("zeros") or a config dict
+          ({"type": "kaiming_normal", "gain": 1.0}), resolved with Initializer.get
+        - calling the initializer with a shape returns a freshly sampled array
+        - randomness comes from the global numpy generator (np.random.seed for reproducibility)
 
-    def _fan_out(self, shape: tuple[int, ...]) -> int:
-        if len(shape) == 2:
-            fan_out = shape[1]
-        elif len(shape) == 3:
-            fan_out = shape[0] * shape[2]
-        elif len(shape) == 4:
-            fan_out = shape[0] * shape[2] * shape[3]
-        else:
-            raise ValueError()
-        return fan_out
+    Shape conventions (used to compute the fans):
+        - linear: (in, out), the layer computes x @ W
+        - convolution: (out, in, *kernel)
+
+    Subclasses are declared as `class Zeros(Initializer, type="zeros")` and implement
+    `initialize` (sampling) and `get_config` (constructor arguments).
+    """
+
+    _registry: dict[str, type["Initializer"]] = dict()
+
+    _type: str = "initializer"
+
+    def __init_subclass__(cls, type: str | None = None, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if type is not None:
+            if type in Initializer._registry:
+                raise ValueError(f"initializer type '{type}' already registered")
+            cls._type = type
+            Initializer._registry[type] = cls
+
+    def __call__(self, shape: tuple[int, ...]) -> np.ndarray:
+        return self.initialize(tuple(shape))
+
+    def __repr__(self) -> str:
+        args = ", ".join(f"{k}={v!r}" for k, v in self.get_config().items())
+        return f"{self.__class__.__name__}({args})"
+
+    # ------------------------------------------------------------------ identity
+
+    @property
+    def type(self) -> str:
+        """Concrete class identifier, e.g. "xavier_uniform"."""
+        return self._type
+
+    @classmethod
+    def from_type(cls, key: str) -> "type[Initializer]":
+        """Returns the class registered under key."""
+        if key not in Initializer._registry:
+            raise KeyError(f"unknown initializer type '{key}', available: {sorted(Initializer._registry)}")
+        return Initializer._registry[key]
+
+    @classmethod
+    def get(cls, spec: "Initializer | str | dict[str, Any]") -> "Initializer":
+        """
+        Resolves an initializer specification:
+            - Initializer: returned as is
+            - str: type key, the class is built with its default arguments
+            - dict: config as returned by to_config ({"type": ..., **constructor arguments})
+        """
+        if isinstance(spec, Initializer):
+            return spec
+        if isinstance(spec, str):
+            return cls.from_type(spec)()
+        if isinstance(spec, dict):
+            config = dict(spec)
+            key = config.pop("type")
+            return cls.from_type(key)(**config)
+        raise TypeError(f"expected Initializer, str or dict, got {spec.__class__.__name__}")
+
+    # ------------------------------------------------------------------ math (to implement)
 
     @abstractmethod
-    def initialize(self, shape: tuple[int, ...]) -> np.ndarray: 
+    def initialize(self, shape: tuple[int, ...]) -> np.ndarray:
+        """Returns a new array of the given shape."""
         pass
-        
+
+    def get_config(self) -> dict[str, Any]:
+        """JSON-serializable constructor arguments (override in subclasses)."""
+        return dict()
+
+    def to_config(self) -> dict[str, Any]:
+        """Full specification, inverse of Initializer.get: {"type": ..., **get_config()}."""
+        return {"type": self._type, **self.get_config()}
+
+    # ------------------------------------------------------------------ helpers
+
+    @staticmethod
+    def _fans(shape: tuple[int, ...]) -> tuple[int, int]:
+        """Returns (fan_in, fan_out) following the shape conventions of the class docstring."""
+        if len(shape) < 2:
+            raise ValueError(f"fans need a shape with at least 2 dimensions, got {shape}")
+        if len(shape) == 2:
+            return shape[0], shape[1]
+
+        receptive_field = prod(shape[2:])
+        return shape[1] * receptive_field, shape[0] * receptive_field
