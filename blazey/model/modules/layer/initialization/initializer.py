@@ -34,6 +34,6 @@ class Initializer(ABC):
         return fan_out
 
     @abstractmethod
-    def initialize(self, shape: tuple[np.ndarray, ...]) -> np.ndarray: 
+    def initialize(self, shape: tuple[int, ...]) -> np.ndarray: 
         pass
         
