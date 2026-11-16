@@ -10,7 +10,7 @@ class Orthogonal(Initializer):
             self,
             gain: float
     ):
-        super().__init__("orthogonal")
+        super().__init__("Orthogonal")
         self.gain = gain
 
     def initialize(self, shape: tuple[int, ...]) -> np.ndarray:
