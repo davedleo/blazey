@@ -4,6 +4,8 @@ from typing import Any
 
 import numpy as np
 
+from blazey.registry import MODULE_KINDS, parse_type
+
 
 DTYPE = np.float32
 
@@ -13,7 +15,8 @@ class Module(ABC):
     Base node of the computational graph.
 
     Identity:
-        - type: concrete class identifier (e.g. "layer.linear"), set at class definition
+        - type: concrete class identifier (e.g. "layer.linear"), set at class definition,
+          validated by blazey.registry.parse_type
         - kind: family of the module (layer, activation, flow, loss), derived from type
         - id: unique runtime identifier, never reused within the process
         - name: human readable identifier, unique within a model (assigned by the user or the model)
@@ -41,10 +44,11 @@ class Module(ABC):
     def __init_subclass__(cls, type: str | None = None, **kwargs):
         super().__init_subclass__(**kwargs)
         if type is not None:
+            kind, _ = parse_type(type, MODULE_KINDS)
             if type in Module._registry:
                 raise ValueError(f"module type '{type}' already registered")
             cls._type = type
-            cls._kind = type.split(".")[0]
+            cls._kind = kind
             Module._registry[type] = cls
 
     def __init__(self, name: str | None = None):

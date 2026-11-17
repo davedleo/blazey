@@ -4,6 +4,8 @@ from typing import Any
 
 import numpy as np
 
+from blazey.registry import INITIALIZER, parse_type
+
 
 class Initializer(ABC):
     """
@@ -11,7 +13,7 @@ class Initializer(ABC):
 
     Identity:
         - type: concrete class identifier (e.g. "initializer.xavier_uniform"), set at class definition,
-          always prefixed by "initializer." (same "<kind>.<name>" scheme as Module types)
+          always prefixed by "initializer." (validated by blazey.registry.parse_type)
 
     Usage:
         - layers accept an Initializer, a type string ("initializer.zeros") or a config dict
@@ -34,8 +36,7 @@ class Initializer(ABC):
     def __init_subclass__(cls, type: str | None = None, **kwargs):
         super().__init_subclass__(**kwargs)
         if type is not None:
-            if not type.startswith("initializer."):
-                raise ValueError(f"initializer type must start with 'initializer.', got '{type}'")
+            parse_type(type, (INITIALIZER,))
             if type in Initializer._registry:
                 raise ValueError(f"initializer type '{type}' already registered")
             cls._type = type
