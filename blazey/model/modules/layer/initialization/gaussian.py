@@ -15,7 +15,7 @@ class Gaussian(Initializer, type="initializer.gaussian"):
         self.mean = mean
         self.std = std
 
-    def initialize(self, shape: tuple[int, ...]) -> np.ndarray:
+    def sample(self, shape: tuple[int, ...]) -> np.ndarray:
         return np.random.normal(loc=self.mean, scale=self.std, size=shape)
 
     def get_config(self) -> dict[str, Any]:

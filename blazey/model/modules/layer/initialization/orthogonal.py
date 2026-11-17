@@ -17,7 +17,7 @@ class Orthogonal(Initializer, type="initializer.orthogonal"):
     def __init__(self, gain: float = 1.0):
         self.gain = gain
 
-    def initialize(self, shape: tuple[int, ...]) -> np.ndarray:
+    def sample(self, shape: tuple[int, ...]) -> np.ndarray:
         if len(shape) < 2:
             raise ValueError(f"orthogonal needs a shape with at least 2 dimensions, got {shape}")
 

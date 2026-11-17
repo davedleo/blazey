@@ -16,7 +16,7 @@ class Initializer(ABC):
     Usage:
         - layers accept an Initializer, a type string ("initializer.zeros") or a config dict
           ({"type": "initializer.kaiming_normal", "gain": 1.0}), resolved with Initializer.get
-        - calling the initializer with a shape returns a freshly sampled array
+        - initialize(shape) returns a freshly sampled array
         - randomness comes from the global numpy generator (np.random.seed for reproducibility)
 
     Shape conventions (used to compute the fans):
@@ -24,7 +24,7 @@ class Initializer(ABC):
         - convolution: (out, in, *kernel)
 
     Subclasses are declared as `class Zeros(Initializer, type="initializer.zeros")` and implement
-    `initialize` (sampling) and `get_config` (constructor arguments).
+    `sample` (the math) and `get_config` (constructor arguments).
     """
 
     _registry: dict[str, type["Initializer"]] = dict()
@@ -40,9 +40,6 @@ class Initializer(ABC):
                 raise ValueError(f"initializer type '{type}' already registered")
             cls._type = type
             Initializer._registry[type] = cls
-
-    def __call__(self, shape: tuple[int, ...]) -> np.ndarray:
-        return self.initialize(tuple(shape))
 
     def __repr__(self) -> str:
         args = ", ".join(f"{k}={v!r}" for k, v in self.get_config().items())
@@ -80,11 +77,17 @@ class Initializer(ABC):
             return cls.from_type(key)(**config)
         raise TypeError(f"expected Initializer, str or dict, got {spec.__class__.__name__}")
 
+    # ------------------------------------------------------------------ initialization
+
+    def initialize(self, shape: tuple[int, ...]) -> np.ndarray:
+        """Returns a freshly sampled array of the given shape (any sequence of ints is accepted)."""
+        return self.sample(tuple(shape))
+
     # ------------------------------------------------------------------ math (to implement)
 
     @abstractmethod
-    def initialize(self, shape: tuple[int, ...]) -> np.ndarray:
-        """Returns a new array of the given shape."""
+    def sample(self, shape: tuple[int, ...]) -> np.ndarray:
+        """Initialization math. Returns a new array of the given shape."""
         pass
 
     def get_config(self) -> dict[str, Any]:

@@ -15,7 +15,7 @@ class Uniform(Initializer, type="initializer.uniform"):
         self.low = low
         self.high = high
 
-    def initialize(self, shape: tuple[int, ...]) -> np.ndarray:
+    def sample(self, shape: tuple[int, ...]) -> np.ndarray:
         return np.random.uniform(low=self.low, high=self.high, size=shape)
 
     def get_config(self) -> dict[str, Any]:
