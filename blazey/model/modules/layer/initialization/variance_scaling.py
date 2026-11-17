@@ -10,7 +10,7 @@ FanMode = Literal["in", "out", "avg"]
 Distribution = Literal["normal", "uniform"]
 
 
-class VarianceScaling(Initializer, type="variance_scaling"):
+class VarianceScaling(Initializer, type="initializer.variance_scaling"):
     """
     Zero-mean samples with standard deviation gain / sqrt(fan).
 
@@ -57,7 +57,7 @@ class VarianceScaling(Initializer, type="variance_scaling"):
         return {"gain": self.gain, "mode": self.mode, "distribution": self.distribution}
 
 
-class XavierNormal(VarianceScaling, type="xavier_normal"):
+class XavierNormal(VarianceScaling, type="initializer.xavier_normal"):
     """Glorot & Bengio (2010): N(0, gain^2 * 2 / (fan_in + fan_out)). Suited to tanh / sigmoid."""
 
     def __init__(self, gain: float = 1.0):
@@ -67,7 +67,7 @@ class XavierNormal(VarianceScaling, type="xavier_normal"):
         return {"gain": self.gain}
 
 
-class XavierUniform(VarianceScaling, type="xavier_uniform"):
+class XavierUniform(VarianceScaling, type="initializer.xavier_uniform"):
     """Glorot & Bengio (2010): U[-r, r) with r = gain * sqrt(6 / (fan_in + fan_out)). Suited to tanh / sigmoid."""
 
     def __init__(self, gain: float = 1.0):
@@ -77,7 +77,7 @@ class XavierUniform(VarianceScaling, type="xavier_uniform"):
         return {"gain": self.gain}
 
 
-class KaimingNormal(VarianceScaling, type="kaiming_normal"):
+class KaimingNormal(VarianceScaling, type="initializer.kaiming_normal"):
     """He et al. (2015): N(0, gain^2 / fan). The default gain sqrt(2) is suited to ReLU, gain 1 gives LeCun."""
 
     def __init__(self, gain: float = sqrt(2.0), mode: FanMode = "in"):
@@ -87,7 +87,7 @@ class KaimingNormal(VarianceScaling, type="kaiming_normal"):
         return {"gain": self.gain, "mode": self.mode}
 
 
-class KaimingUniform(VarianceScaling, type="kaiming_uniform"):
+class KaimingUniform(VarianceScaling, type="initializer.kaiming_uniform"):
     """He et al. (2015): U[-r, r) with r = gain * sqrt(3 / fan). The default gain sqrt(2) is suited to ReLU."""
 
     def __init__(self, gain: float = sqrt(2.0), mode: FanMode = "in"):

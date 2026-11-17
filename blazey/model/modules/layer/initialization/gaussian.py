@@ -5,7 +5,7 @@ import numpy as np
 from .initializer import Initializer
 
 
-class Gaussian(Initializer, type="gaussian"):
+class Gaussian(Initializer, type="initializer.gaussian"):
     """Samples from N(mean, std^2)."""
 
     def __init__(self, mean: float = 0.0, std: float = 0.05):

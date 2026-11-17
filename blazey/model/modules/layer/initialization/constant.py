@@ -5,7 +5,7 @@ import numpy as np
 from .initializer import Initializer
 
 
-class Constant(Initializer, type="constant"):
+class Constant(Initializer, type="initializer.constant"):
     """Fills the array with a single value."""
 
     def __init__(self, value: float = 0.0):
@@ -18,7 +18,7 @@ class Constant(Initializer, type="constant"):
         return {"value": self.value}
 
 
-class Zeros(Constant, type="zeros"):
+class Zeros(Constant, type="initializer.zeros"):
     """Fills the array with zeros (default for biases)."""
 
     def __init__(self):

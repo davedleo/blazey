@@ -5,7 +5,7 @@ import numpy as np
 from .initializer import Initializer
 
 
-class Uniform(Initializer, type="uniform"):
+class Uniform(Initializer, type="initializer.uniform"):
     """Samples from U[low, high)."""
 
     def __init__(self, low: float = -0.05, high: float = 0.05):

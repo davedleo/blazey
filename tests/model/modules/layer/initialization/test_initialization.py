@@ -66,9 +66,21 @@ def test_get_errors():
 
 def test_duplicate_type_raises():
     with pytest.raises(ValueError):
-        class Duplicate(Initializer, type="zeros"):
+        class Duplicate(Initializer, type="initializer.zeros"):
             def initialize(self, shape):
                 return np.zeros(shape)
+
+
+def test_type_needs_initializer_prefix():
+    with pytest.raises(ValueError):
+        class Unprefixed(Initializer, type="gaussian_test"):
+            def initialize(self, shape):
+                return np.zeros(shape)
+
+
+@pytest.mark.parametrize("init", ALL, ids=lambda i: i.type)
+def test_types_are_prefixed(init):
+    assert init.type.startswith("initializer.")
 
 
 @pytest.mark.parametrize("init", ALL, ids=lambda i: i.type)
@@ -142,7 +154,7 @@ def test_uniform_variance_scaling_bound():
 
 
 def test_xavier_is_variance_scaling_avg():
-    assert XavierNormal(0.7).to_config()["type"] == "xavier_normal"
+    assert XavierNormal(0.7).to_config()["type"] == "initializer.xavier_normal"
     assert XavierNormal(0.7).mode == "avg"
 
 

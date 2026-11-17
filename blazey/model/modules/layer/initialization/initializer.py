@@ -10,11 +10,12 @@ class Initializer(ABC):
     Base class of the parameter initializers used by layers.
 
     Identity:
-        - type: concrete class identifier (e.g. "xavier_uniform"), set at class definition
+        - type: concrete class identifier (e.g. "initializer.xavier_uniform"), set at class definition,
+          always prefixed by "initializer." (same "<kind>.<name>" scheme as Module types)
 
     Usage:
-        - layers accept an Initializer, a type string ("zeros") or a config dict
-          ({"type": "kaiming_normal", "gain": 1.0}), resolved with Initializer.get
+        - layers accept an Initializer, a type string ("initializer.zeros") or a config dict
+          ({"type": "initializer.kaiming_normal", "gain": 1.0}), resolved with Initializer.get
         - calling the initializer with a shape returns a freshly sampled array
         - randomness comes from the global numpy generator (np.random.seed for reproducibility)
 
@@ -22,7 +23,7 @@ class Initializer(ABC):
         - linear: (in, out), the layer computes x @ W
         - convolution: (out, in, *kernel)
 
-    Subclasses are declared as `class Zeros(Initializer, type="zeros")` and implement
+    Subclasses are declared as `class Zeros(Initializer, type="initializer.zeros")` and implement
     `initialize` (sampling) and `get_config` (constructor arguments).
     """
 
@@ -33,6 +34,8 @@ class Initializer(ABC):
     def __init_subclass__(cls, type: str | None = None, **kwargs):
         super().__init_subclass__(**kwargs)
         if type is not None:
+            if not type.startswith("initializer."):
+                raise ValueError(f"initializer type must start with 'initializer.', got '{type}'")
             if type in Initializer._registry:
                 raise ValueError(f"initializer type '{type}' already registered")
             cls._type = type
@@ -49,7 +52,7 @@ class Initializer(ABC):
 
     @property
     def type(self) -> str:
-        """Concrete class identifier, e.g. "xavier_uniform"."""
+        """Concrete class identifier, e.g. "initializer.xavier_uniform"."""
         return self._type
 
     @classmethod

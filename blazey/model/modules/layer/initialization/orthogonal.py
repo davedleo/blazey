@@ -5,7 +5,7 @@ import numpy as np
 from .initializer import Initializer
 
 
-class Orthogonal(Initializer, type="orthogonal"):
+class Orthogonal(Initializer, type="initializer.orthogonal"):
     """
     Saxe et al. (2014): (semi-)orthogonal matrix scaled by gain.
 
