@@ -6,11 +6,11 @@ Blazey is a coding exercise: a lightweight, graph-based deep learning package wr
 
 ### How it is built
 
-Development is a loop between the author and a coding agent, with the author keeping ownership of the design:
+Development is a loop between me and my coding agent, with me keeping ownership of the design:
 
-1. **Skeleton (author).** The author designs and writes each component: the class structure, the API and a first implementation.
-2. **Review (assistant).** The assistant reviews the skeleton for correctness (math, gradients, shapes, edge cases) and design, explains every issue it finds, then fixes it, formats it to the repo style and adds unit tests. Gradients are always verified numerically (`tests/gradcheck.py`).
-3. **Second review (author).** The author reviews what the assistant changed, questions the choices and accepts or reverts them. Design decisions stay with the author: the assistant proposes, it doesn't decide.
+1. **Skeleton (author).** I design and writes each component: the class structure, the API and a first implementation.
+2. **Review (agent).** The agent reviews the skeleton for correctness (math, gradients, shapes, edge cases) and design, explains every issue it finds, then fixes it, formats it to the repo style and adds unit tests. Gradients are always verified numerically (`tests/gradcheck.py`).
+3. **Second review (author).** I review what the agent changed, questions the choices and accepts or reverts them.
 
 ### Conventions
 
