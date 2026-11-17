@@ -1,5 +1,19 @@
 # Blazey: Efficient Deep Learning with Numpy
 
+## Installation
+
+```bash
+pip install -e .          # editable: changes to the source are picked up without reinstalling
+pip install -e ".[dev]"   # also installs pytest
+```
+
+```python
+import blazey as bz
+
+bz.model.modules.Module
+bz.model.modules.layer.initialization.XavierUniform
+```
+
 ## Modules
 
 Every building block (layer, activation, flow, loss) is a node of a computational graph and extends `Module` ([blazey/model/modules/module.py](blazey/model/modules/module.py)).

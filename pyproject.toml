@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blazey"
+version = "0.1.0"
+description = "Efficient deep learning with NumPy"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "davedleo" }]
+dependencies = ["numpy>=2.0"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["blazey*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
