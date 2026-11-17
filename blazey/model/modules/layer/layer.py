@@ -1,18 +1,26 @@
 import numpy as np
 
-from blazey.model.modules.module import Module 
+from blazey.model.modules.module import Module
 
 
-class Layer(Module): 
+class Layer(Module):
     """
+    Base class of the modules that hold trainable parameters (kind "layer").
+
+    Cache:
+        Intermediate results needed by gradients (beyond the x and y cached by Module) are stored in
+        self.cache during a training forward and dropped by clear().
+
+    Subclasses are declared as `class Linear(Layer, type="layer.linear")`.
     """
 
     _kind: str = "layer"
 
-    def __init__(self, name: str | None = None): 
+    def __init__(self, name: str | None = None):
         super().__init__(name)
         self.cache: dict[str, np.ndarray] = dict()
 
-    def clear(self): 
+    def clear(self):
+        """Drops the cached x, y, dy and the layer intermediates."""
         super().clear()
         self.cache.clear()

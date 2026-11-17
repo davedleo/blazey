@@ -1,63 +1,105 @@
-from typing import Any 
+from typing import Any
 
 import numpy as np
 
-from blazey.model.modules.layer import Layer 
+from .layer import Layer
 
 
-class BatchNormalization(Layer): 
+class BatchNormalization(Layer, type="layer.batch_normalization"):
+    """
+    Ioffe & Szegedy (2015): normalizes each channel over the batch, then applies a learned affine map.
+
+        x_hat = (x - mean) / sqrt(var + eps)
+        y = w * x_hat + b
+
+    Input: (N, C) or (N, C, *spatial), the channel axis is 1. Statistics are computed over every axis but 1.
+
+    Modes:
+        - training: batch statistics (biased variance), running statistics updated as
+          running = (1 - mu) * running + mu * batch (unbiased variance)
+        - eval: running statistics, folded into a single scale and shift
+
+    Parameters: w (ones), b (zeros). Buffers: running_mean (zeros), running_var (ones).
+    """
 
     def __init__(
-            self, 
+            self,
             num_features: int,
             mu: float = 0.1,
             eps: float = 1e-5,
             name: str | None = None
-    ): 
-        if not 0.0 < mu <= 1.0: # if momentum is 0 it never updates
-            raise ValueError()
+    ):
+        if not 0.0 < mu <= 1.0:  # with mu = 0 the running statistics never update
+            raise ValueError(f"mu must be in (0, 1], got {mu}")
 
         super().__init__(name)
-        self.num_features = num_features 
-        self.mu = mu 
+        self.num_features = num_features
+        self.mu = mu
         self.eps = eps
 
-        self._add_param("w", np.ones(num_features, dtype=float))
-        self._add_param("b", np.zeros(num_features, dtype=float))
-        self._add_buffer("running_mean", np.zeros(num_features, dtype=float))
-        self._add_buffer("running_var", np.ones(num_features, dtype=float))
+        self._add_param("w", np.ones(num_features))
+        self._add_param("b", np.zeros(num_features))
+        self._add_buffer("running_mean", np.zeros(num_features))
+        self._add_buffer("running_var", np.ones(num_features))
+
+    # ------------------------------------------------------------------ helpers
 
     @staticmethod
     def _axes(x: np.ndarray) -> tuple[int, ...]:
+        """Reduction axes: all but the channel axis."""
         return (0, *range(2, x.ndim))
 
     @staticmethod
     def _expand(v: np.ndarray, ndim: int) -> np.ndarray:
+        """(C,) -> (1, C, 1, ...) to broadcast against an input with ndim dimensions."""
         return v.reshape((1, -1) + (1,) * (ndim - 2))
 
-    def function(self, x: np.ndarray) -> np.ndarray: 
-        if self._is_training: 
-            axes = self._axes(x)
-            mean = x.mean(axis=axes)
-            var = x.var(axis=axes, ddof=1)
+    def _update_running(self, mean: np.ndarray, var: np.ndarray):
+        """Exponential moving average of the batch statistics (in place: keeps the references valid)."""
+        self.buffers["running_mean"] *= 1.0 - self.mu
+        self.buffers["running_mean"] += self.mu * mean
+        self.buffers["running_var"] *= 1.0 - self.mu
+        self.buffers["running_var"] += self.mu * var
 
-            self.buffers["running_mean"] *= 1.0 - self.mu
-            self.buffers["running_mean"] += self.mu * mean
-            self.buffers["running_var"] *= 1.0 - self.mu 
-            self.buffers["running_var"] += self.mu * var
+    # ------------------------------------------------------------------ forward
 
-        else: 
-            mean = self.buffers["running_mean"]
-            var = self.buffers["running_var"]
+    def function(self, x: np.ndarray) -> np.ndarray:
+        if x.ndim < 2 or x.shape[1] != self.num_features:
+            raise ValueError(f"expected input of shape (N, {self.num_features}, ...), got {x.shape}")
 
+        if self._is_training:
+            return self._function_train(x)
+        return self._function_eval(x)
+
+    def _function_train(self, x: np.ndarray) -> np.ndarray:
+        """Normalizes with the batch statistics, updates the running ones and caches x_hat for gradients."""
+        axes = self._axes(x)
+        m = x.size // self.num_features
+
+        mean = x.mean(axis=axes)
+        x_c = x - self._expand(mean, x.ndim)
+        var = np.mean(x_c * x_c, axis=axes)  # biased: the one the normalization (and its gradient) uses
         inv_std = 1.0 / np.sqrt(var + self.eps)
-        x_hat = (x - self._expand(mean, x.ndim)) * self._expand(inv_std, x.ndim)
+        x_hat = x_c * self._expand(inv_std, x.ndim)
 
-        if self._is_training: 
-            self.cache["x_hat"] = x_hat 
-            self.cache["inv_std"] = inv_std 
+        self._update_running(mean, var * (m / max(m - 1, 1)))
+        self.cache["x_hat"] = x_hat
+        self.cache["inv_std"] = inv_std
 
-        return self._expand(self.params["gamma"], x.ndim) * x_hat + self._expand(self.params["beta"], x.ndim)
+        y = self._expand(self.params["w"], x.ndim) * x_hat
+        y += self._expand(self.params["b"], x.ndim)
+        return y
+
+    def _function_eval(self, x: np.ndarray) -> np.ndarray:
+        """Normalizes with the running statistics: w * (x - mean) / std + b folded into x * scale + shift."""
+        scale = self.params["w"] / np.sqrt(self.buffers["running_var"] + self.eps)
+        shift = self.params["b"] - self.buffers["running_mean"] * scale
+
+        y = x * self._expand(scale, x.ndim)
+        y += self._expand(shift, x.ndim)
+        return y
+
+    # ------------------------------------------------------------------ backward
 
     def gradients(self, dy: np.ndarray) -> np.ndarray:
         x_hat = self.cache["x_hat"]
@@ -68,11 +110,12 @@ class BatchNormalization(Layer):
         sum_dy = dy.sum(axis=axes)
         sum_dy_x_hat = (dy * x_hat).sum(axis=axes)
 
-        self.grads["gamma"] += sum_dy_x_hat
-        self.grads["beta"] += sum_dy
+        self.grads["w"] += sum_dy_x_hat
+        self.grads["b"] += sum_dy
 
-        scale = self._expand(self.params["gamma"] * inv_std / m, dy.ndim)
+        # dL/dx = w * inv_std / m * (m * dy - sum(dy) - x_hat * sum(dy * x_hat))
+        scale = self._expand(self.params["w"] * inv_std / m, dy.ndim)
         return scale * (m * dy - self._expand(sum_dy, dy.ndim) - x_hat * self._expand(sum_dy_x_hat, dy.ndim))
 
     def get_config(self) -> dict[str, Any]:
-        return {"num_features": self.num_features, "momentum": self.momentum, "eps": self.eps}
+        return {"num_features": self.num_features, "mu": self.mu, "eps": self.eps}
