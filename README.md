@@ -1,5 +1,27 @@
 # Blazey: Efficient Deep Learning with Numpy
 
+## About
+
+Blazey is a coding exercise: a lightweight, graph-based deep learning package written from scratch in NumPy, built to keep coding skills sharp. It favours readable, explicit code over feature coverage: every forward and backward pass is written by hand, and there is no autograd.
+
+### How it is built
+
+Development is a loop between the author and a coding agent, with the author keeping ownership of the design:
+
+1. **Skeleton (author).** The author designs and writes each component: the class structure, the API and a first implementation.
+2. **Review (assistant).** The assistant reviews the skeleton for correctness (math, gradients, shapes, edge cases) and design, explains every issue it finds, then fixes it, formats it to the repo style and adds unit tests. Gradients are always verified numerically (`tests/gradcheck.py`).
+3. **Second review (author).** The author reviews what the assistant changed, questions the choices and accepts or reverts them. Design decisions stay with the author: the assistant proposes, it doesn't decide.
+
+### Conventions
+
+- **Types.** Every registered class has a type key `<family>.<name>` (`layer.linear`, `initializer.gaussian`), where families are unique across the project ([blazey/registry.py](blazey/registry.py)). Defining a class with `type=...` registers it, so a saved config can rebuild it from plain JSON.
+- **Base classes by role.** Layers, activations, flows and losses each have a base class, even when their logic is similar, because their jobs differ. Abstract bases are never registered.
+- **Public method wraps an abstract hook.** For example, `forward()` wraps `function()` and `initialize()` wraps `sample()`. Subclasses implement only the hook, which contains the math.
+- **Configs.** `get_config()` returns JSON-serializable constructor arguments, and `cls(**config)` rebuilds the object.
+- **In-place state.** Parameters, gradients and buffers are updated in place, so references held by optimizers stay valid. Gradients are accumulated with `+=` and never reassigned.
+- **Decisions use state, not kind.** Optimizers and saving look at `params` and `buffers`, never at `kind`.
+- **Tests.** Every component has unit tests, and every `gradients` is checked against finite differences.
+
 ## Installation
 
 ```bash
