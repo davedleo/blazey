@@ -1,6 +1,6 @@
-from . import initialization
+from .layer import Layer 
 
 
 __all__ = [
-    "initialization",
+    "Layer",
 ]
