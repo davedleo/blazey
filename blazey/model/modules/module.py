@@ -17,7 +17,8 @@ class Module(ABC):
     Identity:
         - type: concrete class identifier (e.g. "layer.linear"), set at class definition,
           validated by blazey.registry.parse_type
-        - kind: family of the module (layer, activation, flow, loss), derived from type
+        - kind: family of the module (layer, activation, flow, loss), derived from type. A base class can
+          fix it (Layer sets _kind = "layer"): its subclasses must then use types with that prefix
         - id: unique runtime identifier, never reused within the process
         - name: human readable identifier, unique within a model (assigned by the user or the model)
 
@@ -43,8 +44,14 @@ class Module(ABC):
 
     def __init_subclass__(cls, type: str | None = None, **kwargs):
         super().__init_subclass__(**kwargs)
+        # A base class may fix the kind of its subclasses (e.g. Layer sets _kind = "layer")
+        if cls._kind != "module" and cls._kind not in MODULE_KINDS:
+            raise ValueError(f"{cls.__name__}._kind must be one of {list(MODULE_KINDS)}, got '{cls._kind}'")
+
         if type is not None:
             kind, _ = parse_type(type, MODULE_KINDS)
+            if cls._kind != "module" and kind != cls._kind:
+                raise ValueError(f"{cls.__name__} is a '{cls._kind}', its type must start with '{cls._kind}.', got '{type}'")
             if type in Module._registry:
                 raise ValueError(f"module type '{type}' already registered")
             cls._type = type

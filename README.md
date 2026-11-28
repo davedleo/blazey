@@ -45,39 +45,91 @@ Every building block (layer, activation, flow, loss) is a node of a computationa
 | Attribute | Meaning | Example |
 |---|---|---|
 | `type` | concrete class, set at class definition | `"layer.linear"` |
-| `kind` | family, first segment of `type` | `"layer"` |
+| `kind` | family, first segment of `type` (fixed by the base class, see below) | `"layer"` |
 | `id` | unique runtime counter, not stable across runs | `17` |
 | `name` | readable, unique within a model, stable across runs (key for saving) | `"linear_2"` |
 
+### Base classes
+
+Each family has an abstract base class that sets `_kind`. A base class isn't registered (it has no `type`), and its subclasses must use types with its prefix: `class Foo(Layer, type="loss.foo")` raises at class definition.
+
+| Base | Kind | Implemented |
+|---|---|---|
+| `Layer` ([layer.py](blazey/model/modules/layer/layer.py)) | `layer` | `Linear`, `BatchNormalization` |
+| `Activation` | `activation` | to do |
+| `Flow` | `flow` | to do |
+| `Loss` | `loss` | to do |
+
+`Layer` adds `self.cache`, which holds the intermediate results that `gradients` needs beyond the cached `x` and `y`. It is filled only during a training forward and emptied by `clear()`.
+
 ### Writing a module
 
-Declare the type in the class signature (this also registers the class, so `Module.from_type("layer.linear")` returns it), then implement two methods:
+Subclass the base of the family and declare the type in the class signature. This also registers the class, so `Module.from_type("layer.linear")` returns it. Then implement:
 
 - `function(*x)`: forward math, one array per input in `prev` order.
-- `gradients(dy)`: backward math. Read the cached `self.x` (tuple of inputs) and `self.y` (output), accumulate (`+=`) into `self.grads`, and return one gradient per input in `prev` order. `dy` is `None` for losses.
+- `gradients(dy)`: backward math. Read the cached `self.x` (tuple of inputs), `self.y` (output) and, for layers, `self.cache`. Accumulate (`+=`, never `=`) into `self.grads`, and return one gradient per input in `prev` order. `dy` is `None` for losses.
+- `get_config()`: JSON-serializable constructor arguments, so that `cls(**config)` rebuilds the module.
+
+A simplified version of [Linear](blazey/model/modules/layer/linear.py):
 
 ```python
-class Linear(Module, type="layer.linear"):
+class Linear(Layer, type="layer.linear"):
 
-    def __init__(self, n_in: int, n_out: int, name: str | None = None):
+    def __init__(
+            self,
+            in_features: int,
+            out_features: int,
+            w_init: Initializer | str | dict = "initializer.kaiming_uniform",
+            name: str | None = None
+    ):
         super().__init__(name)
-        self._add_param("W", np.random.randn(n_in, n_out) * np.sqrt(2 / n_in))
-        self._add_param("b", np.zeros(n_out))
+        self.in_features = in_features
+        self.out_features = out_features
+        self.w_init = Initializer.get(w_init)
+        self._add_param("w", self.w_init.initialize((in_features, out_features)))
+        self._add_param("b", np.zeros(out_features))
 
     def function(self, x: np.ndarray) -> np.ndarray:
-        return x @ self.params["W"] + self.params["b"]
+        return x @ self.params["w"] + self.params["b"]
 
     def gradients(self, dy: np.ndarray) -> np.ndarray:
         (x,) = self.x
-        self.grads["W"] += x.T @ dy
-        self.grads["b"] += dy.sum(axis=0)
-        return dy @ self.params["W"].T
+        # Leading axes (batch, sequence, ...) are flattened into one
+        x_2d = x.reshape(-1, self.in_features)
+        dy_2d = dy.reshape(-1, self.out_features)
+        self.grads["w"] += x_2d.T @ dy_2d
+        self.grads["b"] += dy_2d.sum(axis=0)
+        return dy @ self.params["w"].T
 
     def get_config(self) -> dict:
-        return {"n_in": self.params["W"].shape[0], "n_out": self.params["W"].shape[1]}
+        return {"in_features": self.in_features, "out_features": self.out_features, "w_init": self.w_init.to_config()}
 ```
 
 Use `_add_param` for trainable arrays (cast to `float32`, zero gradient allocated) and `_add_buffer` for non-trainable state (e.g. running statistics).
+
+Every new module gets unit tests, with its gradients checked against finite differences by `check_gradients` ([tests/gradcheck.py](tests/gradcheck.py)).
+
+## Initializers
+
+Initializers ([layer/initialization/](blazey/model/modules/layer/initialization/)) create the starting values of layer parameters. They use the same registry as modules, with types like `initializer.<name>`. Layers accept an initializer in three forms, all resolved by `Initializer.get`:
+
+```python
+Linear(8, 3, w_init=XavierNormal(gain=0.5))                                    # instance
+Linear(8, 3, w_init="initializer.xavier_normal")                               # type, default arguments
+Linear(8, 3, w_init={"type": "initializer.xavier_normal", "gain": 0.5})        # config, as saved by to_config()
+```
+
+| Type | Distribution |
+|---|---|
+| `initializer.constant`, `initializer.zeros` | fixed value |
+| `initializer.gaussian` | N(mean, std²) |
+| `initializer.uniform` | U[low, high) |
+| `initializer.variance_scaling` | std = gain / √fan, normal or uniform, with fan = fan_in, fan_out or their average |
+| `initializer.xavier_normal`, `initializer.xavier_uniform` | variance scaling, fan = average, gain 1 |
+| `initializer.kaiming_normal`, `initializer.kaiming_uniform` | variance scaling, fan = fan_in, gain √2 (ReLU) |
+| `initializer.orthogonal` | (semi-)orthogonal matrix scaled by gain |
+
+Fans follow the weight layouts: `(in, out)` for linear layers and `(out, in, *kernel)` for convolutions. To write a new initializer, implement `sample(shape)` and `get_config()`. Callers use `initialize(shape)`, which wraps `sample`. Randomness comes from the global NumPy generator, so call `np.random.seed` for reproducible runs.
 
 ### Graph
 

@@ -439,3 +439,52 @@ def test_load_buffers():
     assert m.buffers["running"] is ref
     np.testing.assert_array_equal(ref, np.arange(4))
     assert m.get_buffers()["running"].dtype == DTYPE
+
+
+# ---------------------------------------------------------------------- kind fixed by a base class
+
+
+def _define(base: type, type: str) -> type:
+    class Concrete(base, type=type):
+        def function(self, x): return x
+        def gradients(self, dy): return dy
+    return Concrete
+
+
+def test_base_kind_is_inherited():
+    class Activation(Module):
+        _kind = "activation"
+
+    cls = _define(Activation, "activation.identity_kind_test")
+    assert cls._kind == "activation"
+    assert cls(name=None).kind == "activation"
+
+
+def test_base_kind_rejects_other_prefix():
+    class Activation(Module):
+        _kind = "activation"
+
+    with pytest.raises(ValueError):
+        _define(Activation, "loss.identity_kind_test")
+    assert "loss.identity_kind_test" not in Module._registry
+
+
+def test_registered_parent_fixes_kind():
+    parent = _define(Module, "flow.parent_kind_test")
+    _define(parent, "flow.child_kind_test")  # same kind: fine
+    with pytest.raises(ValueError):
+        _define(parent, "layer.child_kind_test")
+
+
+def test_invalid_base_kind_raises():
+    with pytest.raises(ValueError):
+        class Typo(Module):
+            _kind = "layr"
+
+
+def test_real_layers_are_consistent():
+    from blazey.model.modules.layer import BatchNormalization, Layer, Linear
+
+    assert Layer._kind == "layer"
+    for cls in (Linear, BatchNormalization):
+        assert cls._kind == "layer" and cls._type.startswith("layer.")
