@@ -6,7 +6,7 @@ Every registered class is identified by a type key "<family>.<name>" (e.g. "laye
 even though each root class (Module, Initializer, ...) keeps its own registry.
 
 Families:
-    - module kinds: layer, activation, flow, loss (all subclasses of Module)
+    - module families: layer, activation, flow, loss (all subclasses of Module)
     - initializer: parameter initializers (subclasses of Initializer)
     - optimizer: parameter optimizers (subclasses of Optimizer)
 """
@@ -14,11 +14,11 @@ Families:
 import re
 
 
-MODULE_KINDS: tuple[str, ...] = ("layer", "activation", "flow", "loss")
+MODULE_FAMILIES: tuple[str, ...] = ("layer", "activation", "flow", "loss")
 INITIALIZER: str = "initializer"
 OPTIMIZER: str = "optimizer"
 
-FAMILIES: tuple[str, ...] = (*MODULE_KINDS, INITIALIZER, OPTIMIZER)
+FAMILIES: tuple[str, ...] = (*MODULE_FAMILIES, INITIALIZER, OPTIMIZER)
 
 _NAME = re.compile(r"[a-z0-9_]+")
 

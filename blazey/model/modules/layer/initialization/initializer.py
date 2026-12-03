@@ -14,6 +14,7 @@ class Initializer(ABC):
     Identity:
         - type: concrete class identifier (e.g. "initializer.xavier_uniform"), set at class definition,
           always prefixed by "initializer." (validated by blazey.registry.parse_type)
+        - family: first segment of type, always "initializer" (same attribute as Module.family)
 
     Usage:
         - layers accept an Initializer, a type string ("initializer.zeros") or a config dict
@@ -32,14 +33,16 @@ class Initializer(ABC):
     _registry: dict[str, type["Initializer"]] = dict()
 
     _type: str = "initializer"
+    _family: str = INITIALIZER
 
     def __init_subclass__(cls, type: str | None = None, **kwargs):
         super().__init_subclass__(**kwargs)
         if type is not None:
-            parse_type(type, (INITIALIZER,))
+            family, _ = parse_type(type, (INITIALIZER,))
             if type in Initializer._registry:
                 raise ValueError(f"initializer type '{type}' already registered")
             cls._type = type
+            cls._family = family
             Initializer._registry[type] = cls
 
     def __repr__(self) -> str:
@@ -52,6 +55,11 @@ class Initializer(ABC):
     def type(self) -> str:
         """Concrete class identifier, e.g. "initializer.xavier_uniform"."""
         return self._type
+
+    @property
+    def family(self) -> str:
+        """Family of the initializer: the first segment of type, always "initializer"."""
+        return self._family
 
     @classmethod
     def from_type(cls, key: str) -> "type[Initializer]":

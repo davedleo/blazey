@@ -5,7 +5,7 @@ from blazey.model.modules.module import Module
 
 class Layer(Module):
     """
-    Base class of the modules that hold trainable parameters (kind "layer").
+    Base class of the modules that hold trainable parameters (family "layer").
 
     Cache:
         Intermediate results needed by gradients (beyond the x and y cached by Module) are stored in
@@ -14,7 +14,7 @@ class Layer(Module):
     Subclasses are declared as `class Linear(Layer, type="layer.linear")`.
     """
 
-    _kind: str = "layer"
+    _family: str = "layer"
 
     def __init__(self, name: str | None = None):
         super().__init__(name)

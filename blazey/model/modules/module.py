@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy as np
 
-from blazey.registry import MODULE_KINDS, parse_type
+from blazey.registry import MODULE_FAMILIES, parse_type
 
 
 DTYPE = np.float32
@@ -17,8 +17,8 @@ class Module(ABC):
     Identity:
         - type: concrete class identifier (e.g. "layer.linear"), set at class definition,
           validated by blazey.registry.parse_type
-        - kind: family of the module (layer, activation, flow, loss), derived from type. A base class can
-          fix it (Layer sets _kind = "layer"): its subclasses must then use types with that prefix
+        - family: first segment of type (layer, activation, flow, loss). A base class can
+          fix it (Layer sets _family = "layer"): its subclasses must then use types with that prefix
         - id: unique runtime identifier, never reused within the process
         - name: human readable identifier, unique within a model (assigned by the user or the model)
 
@@ -40,22 +40,22 @@ class Module(ABC):
     _ids = count()
 
     _type: str = "module"
-    _kind: str = "module"
+    _family: str = "module"
 
     def __init_subclass__(cls, type: str | None = None, **kwargs):
         super().__init_subclass__(**kwargs)
-        # A base class may fix the kind of its subclasses (e.g. Layer sets _kind = "layer")
-        if cls._kind != "module" and cls._kind not in MODULE_KINDS:
-            raise ValueError(f"{cls.__name__}._kind must be one of {list(MODULE_KINDS)}, got '{cls._kind}'")
+        # A base class may fix the family of its subclasses (e.g. Layer sets _family = "layer")
+        if cls._family != "module" and cls._family not in MODULE_FAMILIES:
+            raise ValueError(f"{cls.__name__}._family must be one of {list(MODULE_FAMILIES)}, got '{cls._family}'")
 
         if type is not None:
-            kind, _ = parse_type(type, MODULE_KINDS)
-            if cls._kind != "module" and kind != cls._kind:
-                raise ValueError(f"{cls.__name__} is a '{cls._kind}', its type must start with '{cls._kind}.', got '{type}'")
+            family, _ = parse_type(type, MODULE_FAMILIES)
+            if cls._family != "module" and family != cls._family:
+                raise ValueError(f"{cls.__name__} is a '{cls._family}', its type must start with '{cls._family}.', got '{type}'")
             if type in Module._registry:
                 raise ValueError(f"module type '{type}' already registered")
             cls._type = type
-            cls._kind = kind
+            cls._family = family
             Module._registry[type] = cls
 
     def __init__(self, name: str | None = None):
@@ -102,9 +102,9 @@ class Module(ABC):
         return self._type
 
     @property
-    def kind(self) -> str:
+    def family(self) -> str:
         """Family of the module: the first segment of type (layer, activation, flow, loss)."""
-        return self._kind
+        return self._family
 
     @property
     def is_training(self) -> bool:
@@ -145,9 +145,9 @@ class Module(ABC):
 
     def link(self, module: "Module") -> "Module":
         """self -> module. The order of the calls defines the order of module's inputs."""
-        if self._kind == "loss":
+        if self._family == "loss":
             raise ValueError(f"{self} is a loss, it can't feed other modules")
-        if module._kind == "loss" and len(module.prev) == 1:
+        if module._family == "loss" and len(module.prev) == 1:
             raise ValueError(f"{module} already has an input, aggregate with a flow module first")
 
         self.next.append(module)
@@ -185,7 +185,7 @@ class Module(ABC):
         """
         if self.x is None:
             raise RuntimeError(f"{self} has no cached inputs, run forward in training mode first")
-        if self.dy is None and self._kind != "loss":
+        if self.dy is None and self._family != "loss":
             return None  # not on any path to the loss
 
         dx = self.gradients(self.dy)
