@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy as np
 
-from blazey.registry import MODULE_FAMILIES, parse_type
+from blazey.registry import MODULE, MODULE_FAMILIES, parse_type
 
 
 DTYPE = np.float32
@@ -15,12 +15,13 @@ class Module(ABC):
     Base node of the computational graph.
 
     Identity:
-        - type: concrete class identifier (e.g. "layer.linear"), set at class definition,
+        - type: class lineage "module.<family>.<name>" (e.g. "module.layer.linear"), set at class definition,
           validated by blazey.registry.parse_type
-        - family: first segment of type (layer, activation, flow, loss). A base class can
-          fix it (Layer sets _family = "layer"): its subclasses must then use types with that prefix
+        - root: first segment of type, always "module"
+        - family: second segment of type (layer, activation, flow, loss). A base class can
+          fix it (Layer sets _family = "layer"): its subclasses must then use types "module.<family>.<name>"
         - id: unique runtime identifier, never reused within the process
-        - name: human readable identifier, unique within a model (assigned by the user or the model)
+        - name: optional human readable label (the Model identifies modules by type plus a per-model index)
 
     Graph:
         - prev: ordered inputs, prev[i] feeds the i-th argument of function (duplicates allowed)
@@ -32,26 +33,28 @@ class Module(ABC):
         3. each input gradient is pushed to the matching prev module via accumulate
         Losses start the chain (dy is None), multiple losses are summed naturally at shared modules.
 
-    Subclasses are declared as `class Linear(Module, type="layer.linear")` and implement
+    Subclasses are declared as `class Linear(Module, type="module.layer.linear")` and implement
     `function` (forward math) and `gradients` (input gradients + parameter gradients accumulation).
     """
 
     _registry: dict[str, type["Module"]] = dict()
     _ids = count()
 
-    _type: str = "module"
-    _family: str = "module"
+    _type: str = MODULE
+    _root: str = MODULE
+    _family: str = MODULE
 
     def __init_subclass__(cls, type: str | None = None, **kwargs):
         super().__init_subclass__(**kwargs)
         # A base class may fix the family of its subclasses (e.g. Layer sets _family = "layer")
-        if cls._family != "module" and cls._family not in MODULE_FAMILIES:
+        if cls._family != MODULE and cls._family not in MODULE_FAMILIES:
             raise ValueError(f"{cls.__name__}._family must be one of {list(MODULE_FAMILIES)}, got '{cls._family}'")
 
         if type is not None:
-            family, _ = parse_type(type, MODULE_FAMILIES)
-            if cls._family != "module" and family != cls._family:
-                raise ValueError(f"{cls.__name__} is a '{cls._family}', its type must start with '{cls._family}.', got '{type}'")
+            _, family, _ = parse_type(type, MODULE)
+            if cls._family != MODULE and family != cls._family:
+                prefix = f"{MODULE}.{cls._family}."
+                raise ValueError(f"{cls.__name__} is a '{cls._family}', its type must start with '{prefix}', got '{type}'")
             if type in Module._registry:
                 raise ValueError(f"module type '{type}' already registered")
             cls._type = type
@@ -98,12 +101,17 @@ class Module(ABC):
 
     @property
     def type(self) -> str:
-        """Concrete class identifier, e.g. "layer.linear"."""
+        """Class lineage, e.g. "module.layer.linear"."""
         return self._type
 
     @property
+    def root(self) -> str:
+        """Root of the hierarchy: the first segment of type, always "module"."""
+        return self._root
+
+    @property
     def family(self) -> str:
-        """Family of the module: the first segment of type (layer, activation, flow, loss)."""
+        """Family of the module: the second segment of type (layer, activation, flow, loss)."""
         return self._family
 
     @property

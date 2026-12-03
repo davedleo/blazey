@@ -6,7 +6,7 @@ from .layer import Layer
 from .initialization import Initializer
 
 
-class Linear(Layer, type="layer.linear"):
+class Linear(Layer, type="module.layer.linear"):
     """
     Affine map on the last axis: (..., in_features) -> (..., out_features).
 

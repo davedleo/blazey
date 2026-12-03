@@ -21,10 +21,11 @@ def rng():
 
 
 def test_registration():
-    assert Module.from_type("layer.linear") is Linear
+    assert Module.from_type("module.layer.linear") is Linear
     layer = Linear(3, 2)
     assert isinstance(layer, Layer)
-    assert layer.type == "layer.linear"
+    assert layer.type == "module.layer.linear"
+    assert layer.root == "module"
     assert layer.family == "layer"
 
 

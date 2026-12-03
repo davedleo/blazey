@@ -11,7 +11,7 @@ class Layer(Module):
         Intermediate results needed by gradients (beyond the x and y cached by Module) are stored in
         self.cache during a training forward and dropped by clear().
 
-    Subclasses are declared as `class Linear(Layer, type="layer.linear")`.
+    Subclasses are declared as `class Linear(Layer, type="module.layer.linear")`.
     """
 
     _family: str = "layer"

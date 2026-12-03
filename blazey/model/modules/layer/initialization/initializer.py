@@ -12,9 +12,10 @@ class Initializer(ABC):
     Base class of the parameter initializers used by layers.
 
     Identity:
-        - type: concrete class identifier (e.g. "initializer.xavier_uniform"), set at class definition,
-          always prefixed by "initializer." (validated by blazey.registry.parse_type)
-        - family: first segment of type, always "initializer" (same attribute as Module.family)
+        - type: class lineage "initializer.<name>" (e.g. "initializer.xavier_uniform"), set at class definition,
+          validated by blazey.registry.parse_type
+        - root: first segment of type, always "initializer"
+        - family: always "initializer" too, since initializers have no families (two-segment keys)
 
     Usage:
         - layers accept an Initializer, a type string ("initializer.zeros") or a config dict
@@ -32,13 +33,14 @@ class Initializer(ABC):
 
     _registry: dict[str, type["Initializer"]] = dict()
 
-    _type: str = "initializer"
+    _type: str = INITIALIZER
+    _root: str = INITIALIZER
     _family: str = INITIALIZER
 
     def __init_subclass__(cls, type: str | None = None, **kwargs):
         super().__init_subclass__(**kwargs)
         if type is not None:
-            family, _ = parse_type(type, (INITIALIZER,))
+            _, family, _ = parse_type(type, INITIALIZER)
             if type in Initializer._registry:
                 raise ValueError(f"initializer type '{type}' already registered")
             cls._type = type
@@ -53,12 +55,17 @@ class Initializer(ABC):
 
     @property
     def type(self) -> str:
-        """Concrete class identifier, e.g. "initializer.xavier_uniform"."""
+        """Class lineage, e.g. "initializer.xavier_uniform"."""
         return self._type
 
     @property
+    def root(self) -> str:
+        """Root of the hierarchy: the first segment of type, always "initializer"."""
+        return self._root
+
+    @property
     def family(self) -> str:
-        """Family of the initializer: the first segment of type, always "initializer"."""
+        """Family of the initializer: always "initializer" (initializers have no families)."""
         return self._family
 
     @classmethod

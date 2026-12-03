@@ -5,7 +5,7 @@ import numpy as np
 from .layer import Layer
 
 
-class BatchNormalization(Layer, type="layer.batch_normalization"):
+class BatchNormalization(Layer, type="module.layer.batch_normalization"):
     """
     Ioffe & Szegedy (2015): normalizes each channel over the batch, then applies a learned affine map.
 

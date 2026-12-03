@@ -14,7 +14,7 @@ Development is a loop between me and my coding agent, with me keeping ownership 
 
 ### Conventions
 
-- **Types.** Every registered class has a type key `<family>.<name>` (`layer.linear`, `initializer.gaussian`), where families are unique across the project ([blazey/registry.py](blazey/registry.py)). Defining a class with `type=...` registers it, so a saved config can rebuild it from plain JSON.
+- **Types.** Every registered class has a type key that spells out its lineage, one segment per abstract base and then the concrete class: `Module → Layer → Linear` is `module.layer.linear`, and `Initializer → XavierNormal` is `initializer.xavier_normal`. The segments are the **root** (the hierarchy, which owns the registry), the **family** (the abstract base, for roots that have families) and the class name. Roots and families are listed once in [blazey/registry.py](blazey/registry.py), so keys are unique across the project. Defining a class with `type=...` registers it, so a saved config can rebuild it from plain JSON.
 - **Base classes by role.** Layers, activations, flows and losses each have a base class, even when their logic is similar, because their jobs differ. Abstract bases are never registered.
 - **Public method wraps an abstract hook.** For example, `forward()` wraps `function()` and `initialize()` wraps `sample()`. Subclasses implement only the hook, which contains the math.
 - **Configs.** `get_config()` returns JSON-serializable constructor arguments, and `cls(**config)` rebuilds the object.
@@ -44,14 +44,17 @@ Every building block (layer, activation, flow, loss) is a node of a computationa
 
 | Attribute | Meaning | Example |
 |---|---|---|
-| `type` | concrete class, set at class definition | `"layer.linear"` |
-| `family` | first segment of `type` (fixed by the base class, see below) | `"layer"` |
-| `id` | unique runtime counter, not stable across runs | `17` |
-| `name` | readable, unique within a model, stable across runs (key for saving) | `"linear_2"` |
+| `type` | class lineage `module.<family>.<name>`, set at class definition | `"module.layer.linear"` |
+| `root` | first segment of `type`, always `"module"` | `"module"` |
+| `family` | second segment of `type` (fixed by the base class, see below) | `"layer"` |
+| `id` | unique runtime counter for debugging, not stable across runs, never saved | `17` |
+| `name` | optional readable label | `"encoder"` |
+
+`type`, `root` and `family` describe the class, so every instance shares them. `id` and `name` describe one instance. The `Model` will identify modules in its graph by `type` plus a per-model index (`module.layer.linear.0`).
 
 ### Base classes
 
-Each family has an abstract base class that sets `_family`. A base class isn't registered (it has no `type`), and its subclasses must use types with its prefix: `class Foo(Layer, type="loss.foo")` raises at class definition.
+Each family has an abstract base class that sets `_family`. A base class isn't registered (it has no `type`), and its subclasses must use types `module.<family>.<name>`: `class Foo(Layer, type="module.loss.foo")` raises at class definition.
 
 | Base | Family | Implemented |
 |---|---|---|
@@ -64,7 +67,7 @@ Each family has an abstract base class that sets `_family`. A base class isn't r
 
 ### Writing a module
 
-Subclass the base of the family and declare the type in the class signature. This also registers the class, so `Module.from_type("layer.linear")` returns it. Then implement:
+Subclass the base of the family and declare the type in the class signature. This also registers the class, so `Module.from_type("module.layer.linear")` returns it. Then implement:
 
 - `function(*x)`: forward math, one array per input in `prev` order.
 - `gradients(dy)`: backward math. Read the cached `self.x` (tuple of inputs), `self.y` (output) and, for layers, `self.cache`. Accumulate (`+=`, never `=`) into `self.grads`, and return one gradient per input in `prev` order. `dy` is `None` for losses.
@@ -73,7 +76,7 @@ Subclass the base of the family and declare the type in the class signature. Thi
 A simplified version of [Linear](blazey/model/modules/layer/linear.py):
 
 ```python
-class Linear(Layer, type="layer.linear"):
+class Linear(Layer, type="module.layer.linear"):
 
     def __init__(
             self,
@@ -111,7 +114,7 @@ Every new module gets unit tests, with its gradients checked against finite diff
 
 ## Initializers
 
-Initializers ([layer/initialization/](blazey/model/modules/layer/initialization/)) create the starting values of layer parameters. They use the same registry as modules, with types like `initializer.<name>`. Layers accept an initializer in three forms, all resolved by `Initializer.get`:
+Initializers ([layer/initialization/](blazey/model/modules/layer/initialization/)) create the starting values of layer parameters. They are registered the same way as modules, in their own registry, with two-segment types `initializer.<name>`. Initializers have no families, so `root` and `family` are both `"initializer"`. Layers accept an initializer in three forms, all resolved by `Initializer.get`:
 
 ```python
 Linear(8, 3, w_init=XavierNormal(gain=0.5))                                    # instance

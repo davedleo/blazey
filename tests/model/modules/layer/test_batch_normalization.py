@@ -27,9 +27,10 @@ def expand(v: np.ndarray, ndim: int) -> np.ndarray:
 
 
 def test_registration():
-    assert Module.from_type("layer.batch_normalization") is BatchNormalization
+    assert Module.from_type("module.layer.batch_normalization") is BatchNormalization
     layer = BatchNormalization(3)
     assert isinstance(layer, Layer)
+    assert layer.root == "module"
     assert layer.family == "layer"
 
 

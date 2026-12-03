@@ -8,7 +8,7 @@ from blazey.model.modules.module import DTYPE, Module
 # Types carry a "_test" suffix so they never clash with the real modules in the registry.
 
 
-class Identity(Module, type="flow.identity_test"):
+class Identity(Module, type="module.flow.identity_test"):
 
     def function(self, x: np.ndarray) -> np.ndarray:
         return x
@@ -17,7 +17,7 @@ class Identity(Module, type="flow.identity_test"):
         return dy
 
 
-class Linear(Module, type="layer.linear_test"):
+class Linear(Module, type="module.layer.linear_test"):
 
     def __init__(self, n_in: int, n_out: int, seed: int = 0, name: str | None = None):
         super().__init__(name)
@@ -35,7 +35,7 @@ class Linear(Module, type="layer.linear_test"):
         return dy @ self.params["W"].T
 
 
-class Tanh(Module, type="activation.tanh_test"):
+class Tanh(Module, type="module.activation.tanh_test"):
 
     def function(self, x: np.ndarray) -> np.ndarray:
         return np.tanh(x)
@@ -44,7 +44,7 @@ class Tanh(Module, type="activation.tanh_test"):
         return dy * (1 - self.y ** 2)
 
 
-class Add(Module, type="flow.add_test"):
+class Add(Module, type="module.flow.add_test"):
 
     def function(self, *x: np.ndarray) -> np.ndarray:
         return sum(x)
@@ -54,7 +54,7 @@ class Add(Module, type="flow.add_test"):
         return tuple(dy for _ in self.prev)
 
 
-class Mul(Module, type="flow.mul_test"):
+class Mul(Module, type="module.flow.mul_test"):
 
     def function(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         return a * b
@@ -64,7 +64,7 @@ class Mul(Module, type="flow.mul_test"):
         return dy * b, dy * a
 
 
-class MSE(Module, type="loss.mse_test"):
+class MSE(Module, type="module.loss.mse_test"):
 
     def __init__(self, target: np.ndarray):
         super().__init__()
@@ -134,15 +134,15 @@ def rng() -> np.random.Generator:
 
 
 def test_subclass_registration():
-    assert Linear.from_type("layer.linear_test") is Linear
-    assert Linear(2, 2).type == "layer.linear_test"
+    assert Linear.from_type("module.layer.linear_test") is Linear
+    assert Linear(2, 2).type == "module.layer.linear_test"
     assert Linear(2, 2).family == "layer"
     assert MSE(np.zeros(1)).family == "loss"
 
 
 def test_duplicate_type_raises():
     with pytest.raises(ValueError):
-        class Duplicate(Module, type="layer.linear_test"):
+        class Duplicate(Module, type="module.layer.linear_test"):
             def function(self, x): return x
             def gradients(self, dy): return dy
 
@@ -157,7 +157,7 @@ def test_intermediate_base_is_not_registered():
 
 def test_unknown_type_raises():
     with pytest.raises(KeyError):
-        Module.from_type("layer.does_not_exist")
+        Module.from_type("module.layer.does_not_exist")
 
 
 def test_ids_are_unique_and_increasing():
@@ -171,7 +171,7 @@ def test_name():
     m.name = "renamed"
     assert m.name == "renamed"
     assert str(m) == f"renamed#{m.id}"
-    assert str(Identity()).startswith("flow.identity_test#")
+    assert str(Identity()).startswith("module.flow.identity_test#")
     assert "Identity" in repr(m)
 
 
@@ -455,7 +455,7 @@ def test_base_family_is_inherited():
     class Activation(Module):
         _family = "activation"
 
-    cls = _define(Activation, "activation.identity_family_test")
+    cls = _define(Activation, "module.activation.identity_family_test")
     assert cls._family == "activation"
     assert cls(name=None).family == "activation"
 
@@ -465,15 +465,15 @@ def test_base_family_rejects_other_prefix():
         _family = "activation"
 
     with pytest.raises(ValueError):
-        _define(Activation, "loss.identity_family_test")
-    assert "loss.identity_family_test" not in Module._registry
+        _define(Activation, "module.loss.identity_family_test")
+    assert "module.loss.identity_family_test" not in Module._registry
 
 
 def test_registered_parent_fixes_family():
-    parent = _define(Module, "flow.parent_family_test")
-    _define(parent, "flow.child_family_test")  # same family: fine
+    parent = _define(Module, "module.flow.parent_family_test")
+    _define(parent, "module.flow.child_family_test")  # same family: fine
     with pytest.raises(ValueError):
-        _define(parent, "layer.child_family_test")
+        _define(parent, "module.layer.child_family_test")
 
 
 def test_invalid_base_family_raises():
@@ -487,4 +487,4 @@ def test_real_layers_are_consistent():
 
     assert Layer._family == "layer"
     for cls in (Linear, BatchNormalization):
-        assert cls._family == "layer" and cls._type.startswith("layer.")
+        assert cls._family == "layer" and cls._type.startswith("module.layer.")
