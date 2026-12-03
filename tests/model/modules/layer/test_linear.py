@@ -25,7 +25,7 @@ def test_registration():
     layer = Linear(3, 2)
     assert isinstance(layer, Layer)
     assert layer.type == "layer.linear"
-    assert layer.kind == "layer"
+    assert layer.family == "layer"
 
 
 def test_params(rng):

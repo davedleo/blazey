@@ -19,7 +19,7 @@ Development is a loop between me and my coding agent, with me keeping ownership 
 - **Public method wraps an abstract hook.** For example, `forward()` wraps `function()` and `initialize()` wraps `sample()`. Subclasses implement only the hook, which contains the math.
 - **Configs.** `get_config()` returns JSON-serializable constructor arguments, and `cls(**config)` rebuilds the object.
 - **In-place state.** Parameters, gradients and buffers are updated in place, so references held by optimizers stay valid. Gradients are accumulated with `+=` and never reassigned.
-- **Decisions use state, not kind.** Optimizers and saving look at `params` and `buffers`, never at `kind`.
+- **Decisions use state, not family.** Optimizers and saving look at `params` and `buffers`, never at `family`.
 - **Tests.** Every component has unit tests, and every `gradients` is checked against finite differences.
 
 ## Installation
@@ -45,15 +45,15 @@ Every building block (layer, activation, flow, loss) is a node of a computationa
 | Attribute | Meaning | Example |
 |---|---|---|
 | `type` | concrete class, set at class definition | `"layer.linear"` |
-| `kind` | family, first segment of `type` (fixed by the base class, see below) | `"layer"` |
+| `family` | first segment of `type` (fixed by the base class, see below) | `"layer"` |
 | `id` | unique runtime counter, not stable across runs | `17` |
 | `name` | readable, unique within a model, stable across runs (key for saving) | `"linear_2"` |
 
 ### Base classes
 
-Each family has an abstract base class that sets `_kind`. A base class isn't registered (it has no `type`), and its subclasses must use types with its prefix: `class Foo(Layer, type="loss.foo")` raises at class definition.
+Each family has an abstract base class that sets `_family`. A base class isn't registered (it has no `type`), and its subclasses must use types with its prefix: `class Foo(Layer, type="loss.foo")` raises at class definition.
 
-| Base | Kind | Implemented |
+| Base | Family | Implemented |
 |---|---|---|
 | `Layer` ([layer.py](blazey/model/modules/layer/layer.py)) | `layer` | `Linear`, `BatchNormalization` |
 | `Activation` | `activation` | to do |

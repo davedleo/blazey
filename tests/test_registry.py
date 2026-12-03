@@ -2,12 +2,12 @@ import numpy as np
 import pytest
 
 from blazey.model.modules.module import Module
-from blazey.registry import FAMILIES, INITIALIZER, MODULE_KINDS, OPTIMIZER, parse_type
+from blazey.registry import FAMILIES, INITIALIZER, MODULE_FAMILIES, OPTIMIZER, parse_type
 
 
 def test_families_are_unique():
     assert len(FAMILIES) == len(set(FAMILIES))
-    assert INITIALIZER not in MODULE_KINDS and OPTIMIZER not in MODULE_KINDS
+    assert INITIALIZER not in MODULE_FAMILIES and OPTIMIZER not in MODULE_FAMILIES
 
 
 @pytest.mark.parametrize(
@@ -35,7 +35,7 @@ def test_parse_type(key, expected):
 )
 def test_parse_type_rejects(key):
     with pytest.raises(ValueError):
-        parse_type(key, MODULE_KINDS)
+        parse_type(key, MODULE_FAMILIES)
 
 
 @pytest.mark.parametrize("key", ["layr.linear_test", "initializer.linear_test", "layer"])

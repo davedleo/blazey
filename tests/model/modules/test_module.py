@@ -91,7 +91,7 @@ def run_forward(order: list[Module], x: np.ndarray) -> dict[Module, np.ndarray]:
 
 def total_loss(order: list[Module], x: np.ndarray) -> float:
     out = run_forward(order, x)
-    return float(sum(out[m] for m in order if m.kind == "loss"))
+    return float(sum(out[m] for m in order if m.family == "loss"))
 
 
 def run_backward(order: list[Module], x: np.ndarray):
@@ -136,8 +136,8 @@ def rng() -> np.random.Generator:
 def test_subclass_registration():
     assert Linear.from_type("layer.linear_test") is Linear
     assert Linear(2, 2).type == "layer.linear_test"
-    assert Linear(2, 2).kind == "layer"
-    assert MSE(np.zeros(1)).kind == "loss"
+    assert Linear(2, 2).family == "layer"
+    assert MSE(np.zeros(1)).family == "loss"
 
 
 def test_duplicate_type_raises():
@@ -151,7 +151,7 @@ def test_intermediate_base_is_not_registered():
     class Layer(Module):
         pass
 
-    assert Layer._kind == "module"
+    assert Layer._family == "module"
     assert Layer not in Module._registry.values()
 
 
@@ -441,7 +441,7 @@ def test_load_buffers():
     assert m.get_buffers()["running"].dtype == DTYPE
 
 
-# ---------------------------------------------------------------------- kind fixed by a base class
+# ---------------------------------------------------------------------- family fixed by a base class
 
 
 def _define(base: type, type: str) -> type:
@@ -451,40 +451,40 @@ def _define(base: type, type: str) -> type:
     return Concrete
 
 
-def test_base_kind_is_inherited():
+def test_base_family_is_inherited():
     class Activation(Module):
-        _kind = "activation"
+        _family = "activation"
 
-    cls = _define(Activation, "activation.identity_kind_test")
-    assert cls._kind == "activation"
-    assert cls(name=None).kind == "activation"
+    cls = _define(Activation, "activation.identity_family_test")
+    assert cls._family == "activation"
+    assert cls(name=None).family == "activation"
 
 
-def test_base_kind_rejects_other_prefix():
+def test_base_family_rejects_other_prefix():
     class Activation(Module):
-        _kind = "activation"
+        _family = "activation"
 
     with pytest.raises(ValueError):
-        _define(Activation, "loss.identity_kind_test")
-    assert "loss.identity_kind_test" not in Module._registry
+        _define(Activation, "loss.identity_family_test")
+    assert "loss.identity_family_test" not in Module._registry
 
 
-def test_registered_parent_fixes_kind():
-    parent = _define(Module, "flow.parent_kind_test")
-    _define(parent, "flow.child_kind_test")  # same kind: fine
+def test_registered_parent_fixes_family():
+    parent = _define(Module, "flow.parent_family_test")
+    _define(parent, "flow.child_family_test")  # same family: fine
     with pytest.raises(ValueError):
-        _define(parent, "layer.child_kind_test")
+        _define(parent, "layer.child_family_test")
 
 
-def test_invalid_base_kind_raises():
+def test_invalid_base_family_raises():
     with pytest.raises(ValueError):
         class Typo(Module):
-            _kind = "layr"
+            _family = "layr"
 
 
 def test_real_layers_are_consistent():
     from blazey.model.modules.layer import BatchNormalization, Layer, Linear
 
-    assert Layer._kind == "layer"
+    assert Layer._family == "layer"
     for cls in (Linear, BatchNormalization):
-        assert cls._kind == "layer" and cls._type.startswith("layer.")
+        assert cls._family == "layer" and cls._type.startswith("layer.")

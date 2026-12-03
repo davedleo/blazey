@@ -81,6 +81,8 @@ def test_type_needs_initializer_prefix():
 @pytest.mark.parametrize("init", ALL, ids=lambda i: i.type)
 def test_types_are_prefixed(init):
     assert init.type.startswith("initializer.")
+    assert init.family == "initializer"
+    assert Initializer._family == "initializer"
 
 
 @pytest.mark.parametrize("init", ALL, ids=lambda i: i.type)

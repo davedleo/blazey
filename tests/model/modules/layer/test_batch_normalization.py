@@ -30,7 +30,7 @@ def test_registration():
     assert Module.from_type("layer.batch_normalization") is BatchNormalization
     layer = BatchNormalization(3)
     assert isinstance(layer, Layer)
-    assert layer.kind == "layer"
+    assert layer.family == "layer"
 
 
 def test_state():
