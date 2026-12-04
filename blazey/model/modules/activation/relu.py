@@ -1,20 +1,14 @@
 import numpy as np
 
-from .activation import Activation 
+from .activation import Activation
 
 
-class ReLU(Activation, type="module.activation.relu"): 
-    """ReLU"""
+class ReLU(Activation, type="module.activation.relu"):
+    """ReLU: max(x, 0) (derivative taken as 0 at x = 0)."""
 
-    def __init__(
-            self,
-            name: str | None = None
-    ): 
-        super().__init__(name)
-
-    def function(self, x: np.ndarray) -> np.ndarray: 
+    def function(self, x: np.ndarray) -> np.ndarray:
         return np.maximum(x, 0.0)
 
-    def gradients(self, dy: np.ndarray) -> np.ndarray: 
-        (x,) = self.x 
+    def gradients(self, dy: np.ndarray) -> np.ndarray:
+        (x,) = self.x
         return np.where(x > 0.0, dy, 0.0)

@@ -59,7 +59,7 @@ Each family has an abstract base class that sets `_family`. A base class isn't r
 | Base | Family | Implemented |
 |---|---|---|
 | `Layer` ([layer.py](blazey/model/modules/layer/layer.py)) | `layer` | `Linear`, `BatchNormalization` |
-| `Activation` | `activation` | to do |
+| `Activation` ([activation.py](blazey/model/modules/activation/activation.py)) | `activation` | `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax` |
 | `Flow` | `flow` | to do |
 | `Loss` | `loss` | to do |
 
