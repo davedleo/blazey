@@ -61,10 +61,12 @@ Each family has an abstract base class that sets `_family`. A base class isn't r
 |---|---|---|
 | `Layer` ([layer.py](blazey/model/modules/layer/layer.py)) | `layer` | `Linear`, `BatchNormalization` |
 | `Activation` ([activation.py](blazey/model/modules/activation/activation.py)) | `activation` | `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax` |
-| `Flow` | `flow` | to do |
+| `Flow` ([flow.py](blazey/model/modules/flow/flow.py)) | `flow` | `Input`, `Output` |
 | `Loss` | `loss` | to do |
 
 `Layer` adds `self.cache`, which holds the intermediate results that `gradients` needs beyond the cached `x` and `y`. It is filled only during a training forward and emptied by `clear()`.
+
+`Flow` modules route arrays without learning. `Input` is the entry point of the graph and `Output` marks the arrays returned at inference, where only the ancestors of the outputs run, so the loss branch and the target `Input` are skipped. Both are O(1) identities that return a read-only view: no copy, but a module (or a user) writing into the data or into a prediction raises instead of corrupting the caller's array or a cached `y` that backward still needs. `Input` doesn't cast: data is converted to `float32` once, by the Dataset. `Input` keeps the gradient with respect to the data in `dy`.
 
 ### Writing a module
 
@@ -141,6 +143,7 @@ Fans follow the weight layouts: `(in, out)` for linear layers and `(out, in, *ke
 
 - `prev` is ordered: the order of the `link` calls defines the order of the inputs of `function`.
 - Duplicate edges are allowed (`a.link(add); a.link(add)` computes `a + a`).
+- Every module without `prev` must be an `Input`, and an `Output` can't feed other modules (the first rule will be checked by the `Model`).
 - A loss takes exactly one input (aggregate with a flow module first) and can't feed other modules.
 
 ### Forward and backward
