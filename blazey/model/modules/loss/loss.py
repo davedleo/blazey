@@ -1,0 +1,22 @@
+from blazey.model.modules.module import Module
+
+
+class Loss(Module):
+    """
+    Base class of the losses. A loss is a sink (it can't feed other modules). The base accepts any number of
+    inputs (_n_inputs = None), so a loss can have several components (e.g. a mask or sample weights), and
+    each concrete loss declares its own count. The usual case is two inputs:
+
+        y_true.link(loss)    # prev[0]: the target, usually fed by an Input
+        y_pred.link(loss)    # prev[1]: the prediction
+
+    Contract for subclasses:
+        - _n_inputs: the number of inputs, declared by every concrete loss (2 for (y_true, y_pred))
+        - function(y_true, y_pred, ...) returns the loss as a scalar (0-d DTYPE array), averaged over the batch
+        - gradients(dy) receives dy = None (the loss starts the chain) and returns one gradient per input,
+          None for the inputs that need none (the target): nothing is pushed to them
+    """
+
+    _family: str = "loss"
+    _n_inputs: int | None = None
+    _is_sink: bool = True
