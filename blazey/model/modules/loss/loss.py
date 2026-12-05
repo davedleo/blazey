@@ -1,3 +1,5 @@
+import numpy as np
+
 from blazey.model.modules.module import Module
 
 
@@ -20,3 +22,11 @@ class Loss(Module):
     _family: str = "loss"
     _n_inputs: int | None = None
     _is_sink: bool = True
+
+    def __init__(self, name: str | None = None): 
+        super().__init__(name)
+        self.cache: dict[str, np.ndarray]
+
+    def clear(self): 
+        super().clear()
+        self.cache.clear()
