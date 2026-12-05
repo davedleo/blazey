@@ -82,6 +82,7 @@ class Module(ABC):
         self.params: dict[str, np.ndarray] = dict()
         self.buffers: dict[str, np.ndarray] = dict()
         self.grads: dict[str, np.ndarray] = dict()
+        self.regularized: dict[str] = set()
 
     def __str__(self) -> str:
         return f"{self._name or self._type}#{self._id}"
@@ -237,10 +238,12 @@ class Module(ABC):
 
     # ------------------------------------------------------------------ state
 
-    def _add_param(self, key: str, value: np.ndarray):
+    def _add_param(self, key: str, value: np.ndarray, regularized: bool = False):
         """Registers a trainable parameter (cast to DTYPE) and its zero-initialized gradient."""
         self.params[key] = np.ascontiguousarray(value, dtype=DTYPE)
         self.grads[key] = np.zeros_like(self.params[key])
+        if self.regularized: 
+            self.regularized.add(key)
 
     def _add_buffer(self, key: str, value: np.ndarray):
         """Registers a non-trainable state array (cast to DTYPE, e.g. running statistics), saved but never optimized."""

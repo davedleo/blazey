@@ -30,7 +30,7 @@ class Linear(Layer, type="module.layer.linear"):
         self.use_bias = use_bias
 
         self.w_init = Initializer.get(w_init)
-        self._add_param("w", self.w_init.initialize((in_features, out_features)))
+        self._add_param("w", self.w_init.initialize((in_features, out_features)), regularized=True)
 
         if self.use_bias:
             self.b_init = Initializer.get(b_init)
