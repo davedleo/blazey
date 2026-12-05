@@ -50,7 +50,8 @@ def test_module_keeps_dtype_through_forward_and_backward(key):
     module, shape = _build(key)
     module.train()
     x = np.random.default_rng(0).normal(size=shape).astype(DTYPE)
-    y = module.forward(x)
+    # One array per declared input (losses take y_true and y_pred), sources and variadic flows get one
+    y = module.forward(*[x] * (module._n_inputs or 1))
     assert y.dtype == DTYPE, f"{key} forward returned {y.dtype}"
 
     dy = None if module.family == "loss" else np.ones_like(y)

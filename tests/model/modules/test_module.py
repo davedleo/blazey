@@ -47,6 +47,8 @@ class Tanh(Module, type="module.activation.tanh_test"):
 
 class Add(Module, type="module.flow.add_test"):
 
+    _n_inputs = None
+
     def function(self, *x: np.ndarray) -> np.ndarray:
         return sum(x)
 
@@ -57,6 +59,8 @@ class Add(Module, type="module.flow.add_test"):
 
 class Mul(Module, type="module.flow.mul_test"):
 
+    _n_inputs = 2
+
     def function(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
         return a * b
 
@@ -65,18 +69,40 @@ class Mul(Module, type="module.flow.mul_test"):
         return dy * b, dy * a
 
 
+class Target(Module, type="module.flow.target_test"):
+    """Source that ignores the data fed to sources and returns a fixed array (stands in for Input(y))."""
+
+    _n_inputs = 0
+
+    def __init__(self, value: np.ndarray):
+        super().__init__()
+        self.value = value
+
+    def function(self, *x: np.ndarray) -> np.ndarray:
+        return self.value
+
+    def gradients(self, dy: np.ndarray) -> tuple:
+        return ()
+
+
 class MSE(Module, type="module.loss.mse_test"):
 
-    def __init__(self, target: np.ndarray):
-        super().__init__()
-        self.target = target
+    _n_inputs = 2
+    _is_sink = True
 
-    def function(self, x: np.ndarray) -> np.ndarray:
-        return ((x - self.target) ** 2).mean()
+    def function(self, y_true: np.ndarray, y_pred: np.ndarray) -> np.ndarray:
+        return ((y_pred - y_true) ** 2).mean()
 
-    def gradients(self, dy: None) -> np.ndarray:
-        (x,) = self.x
-        return 2 * (x - self.target) / x.size
+    def gradients(self, dy: None) -> tuple[None, np.ndarray]:
+        y_true, y_pred = self.x
+        return None, 2 * (y_pred - y_true) / y_pred.size
+
+
+def mse(target: np.ndarray) -> tuple[Target, MSE]:
+    """Loss with its target already linked as prev[0]: link the prediction next."""
+    t, loss = Target(target), MSE()
+    t.link(loss)
+    return t, loss
 
 
 # ---------------------------------------------------------------------- helpers
@@ -200,16 +226,51 @@ def test_link_allows_duplicate_edges():
     assert a.next == [add, add]
 
 
-def test_loss_accepts_single_input():
-    a, b, loss = Identity(), Identity(), MSE(np.zeros(1))
+def test_link_respects_declared_inputs():
+    a, b, c = Identity(), Identity(), Identity()
+    a.link(c)
+    with pytest.raises(ValueError, match="takes 1 input"):
+        b.link(c)
+    assert c.prev == [a] and b.next == []  # a rejected link leaves both modules untouched
+
+
+def test_link_any_number_of_inputs():
+    add = Add()
+    sources = [Identity() for _ in range(5)]
+    for m in sources:
+        m.link(add)
+    assert add.prev == sources
+
+
+def test_link_into_source_raises():
+    with pytest.raises(ValueError, match="takes 0 input"):
+        Identity().link(Target(np.zeros(1)))
+
+
+def test_loss_takes_two_inputs():
+    t, loss = mse(np.zeros(1))
+    a, b = Identity(), Identity()
     a.link(loss)
-    with pytest.raises(ValueError):
+    assert loss.prev == [t, a]
+    with pytest.raises(ValueError, match="takes 2 input"):
         b.link(loss)
 
 
-def test_loss_cannot_feed_other_modules():
-    with pytest.raises(ValueError):
-        MSE(np.zeros(1)).link(Identity())
+def test_sink_cannot_feed_other_modules():
+    with pytest.raises(ValueError, match="can't feed"):
+        MSE().link(Identity())
+
+
+def test_none_gradient_is_not_pushed(rng):
+    t, loss = mse(rng.normal(size=3))
+    pred = Identity()
+    pred.link(loss)
+    for m in (t, pred, loss):
+        m.train()
+    loss.forward(t.forward(), pred.forward(rng.normal(size=3)))
+    dx = loss.backward()  # sink: runs with dy None
+    assert dx[0] is None and t.dy is None
+    np.testing.assert_allclose(pred.dy, dx[1])
 
 
 # ---------------------------------------------------------------------- forward
@@ -307,46 +368,47 @@ def test_duplicate_edge_sends_two_contributions(rng):
 
 
 def test_gradients_chain(rng):
-    """x -> linear -> tanh -> linear -> loss"""
+    """x -> linear -> tanh -> linear -> loss <- target"""
     l1, act, l2 = Linear(4, 5, seed=1), Tanh(), Linear(5, 3, seed=2)
-    loss = MSE(rng.normal(size=(6, 3)))
+    t, loss = mse(rng.normal(size=(6, 3)))
     l1.link(act).link(l2).link(loss)
-    assert_grads_match([l1, act, l2, loss], rng.normal(size=(6, 4)))
+    assert_grads_match([t, l1, act, l2, loss], rng.normal(size=(6, 4)))
 
 
 def test_gradients_fan_out_and_duplicate_edge(rng):
     """x -> linear -> tanh -> {linear, add (twice)} -> add -> loss"""
     l1, act, l2, add = Linear(3, 3, seed=1), Tanh(), Linear(3, 3, seed=2), Add()
-    loss = MSE(rng.normal(size=(4, 3)))
+    t, loss = mse(rng.normal(size=(4, 3)))
     l1.link(act).link(l2).link(add)
     act.link(add)
     act.link(add)
     add.link(loss)
-    assert_grads_match([l1, act, l2, add, loss], rng.normal(size=(4, 3)))
+    assert_grads_match([t, l1, act, l2, add, loss], rng.normal(size=(4, 3)))
 
 
 def test_gradients_multiple_losses(rng):
     """shared trunk with two heads, each with its own loss: gradients of L1 + L2"""
     trunk, act = Linear(4, 4, seed=1), Tanh()
     head1, head2 = Linear(4, 2, seed=2), Linear(4, 3, seed=3)
-    loss1, loss2 = MSE(rng.normal(size=(5, 2))), MSE(rng.normal(size=(5, 3)))
+    t1, loss1 = mse(rng.normal(size=(5, 2)))
+    t2, loss2 = mse(rng.normal(size=(5, 3)))
     trunk.link(act)
     act.link(head1).link(loss1)
     act.link(head2).link(loss2)
-    assert_grads_match([trunk, act, head1, head2, loss1, loss2], rng.normal(size=(5, 4)))
+    assert_grads_match([t1, t2, trunk, act, head1, head2, loss1, loss2], rng.normal(size=(5, 4)))
 
 
 def test_param_grads_accumulate_across_backward_calls(rng):
     l1 = Linear(3, 2)
-    loss = MSE(rng.normal(size=(4, 2)))
+    t, loss = mse(rng.normal(size=(4, 2)))
     l1.link(loss)
     x = rng.normal(size=(4, 3))
-    run_backward([l1, loss], x)
+    run_backward([t, l1, loss], x)
     once = l1.get_grads(copy=True)
 
-    for m in (l1, loss):
+    for m in (t, l1, loss):
         m.clear()
-    run_forward([l1, loss], x)
+    run_forward([t, l1, loss], x)
     loss.backward()
     l1.backward()
     for k, g in l1.get_grads().items():

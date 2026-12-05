@@ -24,12 +24,17 @@ class Module(ABC):
     Graph:
         - prev: ordered inputs, prev[i] feeds the i-th argument of function (duplicates allowed)
         - next: consumers of the output, each one sends back a gradient contribution
+        - _n_inputs: number of inputs a class accepts, declared by the class (1 by default, None for any
+          number), enforced by link. The model checks that every module is fully linked
+        - _is_sink: declared by classes that can't feed other modules (losses, Output), enforced by link
 
     Backpropagation (modules visited in reverse topological order):
         1. each consumer in next calls accumulate(d) on this module, contributions are summed into self.dy
         2. backward() runs once on the total: gradients(self.dy) returns one gradient per input
         3. each input gradient is pushed to the matching prev module via accumulate
-        Losses start the chain (dy is None), multiple losses are summed naturally at shared modules.
+        Sinks run even without dy: losses start the chain (gradients receives None), Output returns None.
+        A None input gradient (an input that needs none, e.g. a loss target) is not pushed.
+        Multiple losses are summed naturally at shared modules.
 
     Subclasses are declared as `class Linear(Module, type="module.layer.linear")` and implement
     `function` (forward math) and `gradients` (input gradients + parameter gradients accumulation).
@@ -41,6 +46,9 @@ class Module(ABC):
     _type: str = MODULE
     _root: str = MODULE
     _family: str = MODULE
+
+    _n_inputs: int | None = 1
+    _is_sink: bool = False
 
     def __init_subclass__(cls, type: str | None = None, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -150,11 +158,14 @@ class Module(ABC):
     # ------------------------------------------------------------------ graph
 
     def link(self, module: "Module") -> "Module":
-        """self -> module. The order of the calls defines the order of module's inputs."""
-        if self._family == "loss":
-            raise ValueError(f"{self} is a loss, it can't feed other modules")
-        if module._family == "loss" and len(module.prev) == 1:
-            raise ValueError(f"{module} already has an input, aggregate with a flow module first")
+        """
+        self -> module, returns module (chainable). The order of the calls defines the order of module's inputs.
+        Raises ValueError if self is a sink or module already has all the inputs it declares (_n_inputs).
+        """
+        if self._is_sink:
+            raise ValueError(f"{self} can't feed other modules")
+        if module._n_inputs is not None and len(module.prev) >= module._n_inputs:
+            raise ValueError(f"{module} takes {module._n_inputs} input(s), already linked to {len(module.prev)}")
 
         self.next.append(module)
         module.prev.append(self)
@@ -187,19 +198,20 @@ class Module(ABC):
     def backward(self) -> tuple[np.ndarray, ...] | None:
         """
         Computes the input gradients from the accumulated dy and dispatches them to prev.
-        Must be called in reverse topological order (handled by the model).
+        Must be called in reverse topological order (handled by the model). None gradients are not pushed.
         """
         if self.x is None:
             raise RuntimeError(f"{self} has no cached inputs, run forward in training mode first")
-        if self.dy is None and self._family != "loss":
-            return None  # not on any path to the loss
+        if self.dy is None and not self._is_sink:
+            return None  # not on any path to a loss
 
         dx = self.gradients(self.dy)
         if not isinstance(dx, tuple):
             dx = (dx,)
 
         for module, d in zip(self.prev, dx):
-            module.accumulate(d)
+            if d is not None:
+                module.accumulate(d)
 
         return dx
 

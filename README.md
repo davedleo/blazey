@@ -62,18 +62,31 @@ Each family has an abstract base class that sets `_family`. A base class isn't r
 | `Layer` ([layer.py](blazey/model/modules/layer/layer.py)) | `layer` | `Linear`, `BatchNormalization` |
 | `Activation` ([activation.py](blazey/model/modules/activation/activation.py)) | `activation` | `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax` |
 | `Flow` ([flow.py](blazey/model/modules/flow/flow.py)) | `flow` | `Input`, `Output` |
-| `Loss` | `loss` | to do |
+| `Loss` ([loss.py](blazey/model/modules/loss/loss.py)) | `loss` | to do: `MSE`, `CrossEntropy` |
 
 `Layer` adds `self.cache`, which holds the intermediate results that `gradients` needs beyond the cached `x` and `y`. It is filled only during a training forward and emptied by `clear()`.
 
 `Flow` modules route arrays without learning. `Input` is the entry point of the graph and `Output` marks the arrays returned at inference, where only the ancestors of the outputs run, so the loss branch and the target `Input` are skipped. Both are O(1) identities that return a read-only view: no copy, but a module (or a user) writing into the data or into a prediction raises instead of corrupting the caller's array or a cached `y` that backward still needs. `Input` doesn't cast: data is converted to `float32` once, by the Dataset. `Input` keeps the gradient with respect to the data in `dy`.
+
+`Loss` modules take the target first and the prediction second (`function(y_true, y_pred)`), and return a scalar averaged over the batch. The base accepts any number of inputs, so a loss can have more components (e.g. a mask), and each concrete loss declares its count (2 for `MSE` and `CrossEntropy`). `gradients(dy)` receives `None`, since the loss starts the chain, and returns one gradient per input, `None` for the target and any other input that needs none. Classification losses take logits and fuse the activation (e.g. `CrossEntropy` applies softmax itself, so its gradient is `softmax(x) - y`). Softmax then goes on the inference branch only:
+
+```python
+x, y = Input(name="x"), Input(name="y")
+logits = x.link(Linear(784, 128)).link(ReLU()).link(Linear(128, 10))
+
+loss = CrossEntropy()
+y.link(loss)                                       # prev[0]: y_true
+logits.link(loss)                                  # prev[1]: y_pred
+logits.link(Softmax()).link(Output(name="probs"))  # inference: the loss branch is skipped
+```
 
 ### Writing a module
 
 Subclass the base of the family and declare the type in the class signature. This also registers the class, so `Module.from_type("module.layer.linear")` returns it. Then implement:
 
 - `function(*x)`: forward math, one array per input in `prev` order.
-- `gradients(dy)`: backward math. Read the cached `self.x` (tuple of inputs), `self.y` (output) and, for layers, `self.cache`. Accumulate (`+=`, never `=`) into `self.grads`, and return one gradient per input in `prev` order. `dy` is `None` for losses.
+- `gradients(dy)`: backward math. Read the cached `self.x` (tuple of inputs), `self.y` (output) and, for layers, `self.cache`. Accumulate (`+=`, never `=`) into `self.grads`, and return one gradient per input in `prev` order, or `None` for an input that needs none (a loss target). `dy` is `None` for losses.
+- `_n_inputs` (class attribute) if the module doesn't take exactly one input: `None` for any number, `0` for sources. Set `_is_sink = True` if it can't feed other modules.
 - `get_config()`: JSON-serializable constructor arguments, so that `cls(**config)` rebuilds the module.
 
 A simplified version of [Linear](blazey/model/modules/layer/linear.py):
@@ -143,8 +156,9 @@ Fans follow the weight layouts: `(in, out)` for linear layers and `(out, in, *ke
 
 - `prev` is ordered: the order of the `link` calls defines the order of the inputs of `function`.
 - Duplicate edges are allowed (`a.link(add); a.link(add)` computes `a + a`).
-- Every module without `prev` must be an `Input`, and an `Output` can't feed other modules (the first rule will be checked by the `Model`).
-- A loss takes exactly one input (aggregate with a flow module first) and can't feed other modules.
+- Each class declares how many inputs it takes in `_n_inputs`, and `link` rejects any extra one. The default is 1 (layers, activations). The `Flow` and `Loss` bases accept any number, and concrete classes narrow it: `Input` takes 0, `Output` 1, `MSE` 2 (`y_true`, `y_pred`). Combining several arrays into one is the job of flows (`Add`, `Concatenate`, ...).
+- Classes with `_is_sink = True` (losses, `Output`) can't feed other modules.
+- The `Model` will check that the graph is complete: every module has all its declared inputs, and every module without `prev` is an `Input`.
 
 ### Forward and backward
 
@@ -156,7 +170,7 @@ Backpropagation visits the modules in reverse topological order:
 2. `backward()` runs once on the total and pushes one gradient per input to `prev`;
 3. losses start the chain, multiple losses are summed at the modules they share.
 
-A module that received no gradient (not on a path to a loss) is skipped.
+A module that received no gradient (not on a path to a loss) is skipped, except sinks: a loss runs with `dy = None`, and `Output` pushes nothing back. A `None` input gradient (a loss target) isn't pushed, so the target's `Input` never receives one.
 
 ### State
 

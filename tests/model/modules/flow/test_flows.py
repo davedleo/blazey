@@ -87,11 +87,12 @@ def test_training_caches_references(flow, x):
 # ---------------------------------------------------------------------- backward
 
 
-def test_gradients_are_identity(flow, x):
-    flow.train()
-    flow.forward(x)
+def test_input_gradients_are_identity(x):
+    inp = Input()
+    inp.train()
+    inp.forward(x)
     dy = np.ones_like(x)
-    assert flow.gradients(dy) is dy
+    assert inp.gradients(dy) is dy
 
 
 def test_input_keeps_data_gradient(x):
@@ -108,14 +109,16 @@ def test_input_keeps_data_gradient(x):
     assert np.allclose(inp.backward()[0], expected)  # no prev: nothing pushed, nothing fails
 
 
-def test_output_is_skipped_by_backward(x):
-    # On no path to a loss, Output never receives a gradient
+def test_output_backward_pushes_nothing(x):
+    # Output is a sink, so backward runs without dy, but it ends an inference branch: nothing flows back
     lin, out = Linear(5, 3), Output()
     lin.link(out)
     for m in (lin, out):
         m.train()
     out.forward(lin.forward(x))
-    assert out.backward() is None
+    assert out.backward() == (None,)
+    assert lin.dy is None
+    assert lin.backward() is None  # so the module before it is skipped too
 
 
 # ---------------------------------------------------------------------- graph
@@ -130,6 +133,23 @@ def test_input_can_feed_several_modules():
 
 def test_output_cant_feed_other_modules():
     out = Output()
-    with pytest.raises(ValueError, match="output"):
+    with pytest.raises(ValueError, match="can't feed"):
         out.link(Linear(3, 2))
     assert out.next == []
+
+
+def test_output_takes_one_input():
+    out = Output()
+    Linear(5, 3).link(out)
+    with pytest.raises(ValueError, match="takes 1 input"):
+        Linear(5, 3).link(out)
+
+
+def test_input_takes_no_inputs():
+    with pytest.raises(ValueError, match="takes 0 input"):
+        Linear(5, 3).link(Input())
+
+
+def test_declared_inputs():
+    assert (Flow._n_inputs, Input._n_inputs, Output._n_inputs) == (None, 0, 1)
+    assert Output._is_sink and not Input._is_sink
