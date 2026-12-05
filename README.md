@@ -124,7 +124,7 @@ class Linear(Layer, type="module.layer.linear"):
         return {"in_features": self.in_features, "out_features": self.out_features, "w_init": self.w_init.to_config()}
 ```
 
-Use `_add_param` for trainable arrays (cast to `float32`, zero gradient allocated) and `_add_buffer` for non-trainable state (cast to `float32`, e.g. running statistics). A module whose constructor has required arguments must be added to `MODULE_SPECS` in [tests/test_dtype.py](tests/test_dtype.py).
+Use `_add_param` for trainable arrays (cast to `float32`, zero gradient allocated, `regularized=True` to let the optimizer apply weight decay: weights yes, biases and norm parameters no) and `_add_buffer` for non-trainable state (cast to `float32`, e.g. running statistics). A module whose constructor has required arguments must be added to `MODULE_SPECS` in [tests/test_dtype.py](tests/test_dtype.py).
 
 Every new module gets unit tests, with its gradients checked against finite differences by `check_gradients` ([tests/gradcheck.py](tests/gradcheck.py)).
 

@@ -36,11 +36,13 @@ def test_params(rng):
     assert layer.params["b"].shape == (2,)
     assert all(p.dtype == DTYPE for p in layer.params.values())
     assert np.all(layer.params["b"] == 0)
+    assert layer.regularized == {"w"}  # weight decay on the weights, never on the bias
 
 
 def test_no_bias():
     layer = Linear(3, 2, use_bias=False)
     assert set(layer.params) == {"w"}
+    assert layer.regularized == {"w"}
     assert "b_init" not in layer.get_config()
 
 

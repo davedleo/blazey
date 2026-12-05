@@ -43,6 +43,7 @@ def test_module_state_is_dtype(key):
     for group in ("params", "grads", "buffers"):
         for k, v in getattr(module, group).items():
             assert v.dtype == DTYPE, f"{key}.{group}['{k}'] is {v.dtype}"
+    assert module.regularized <= module.params.keys(), f"{key} flags keys that aren't params"
 
 
 @pytest.mark.parametrize("key", MODULE_TYPES)

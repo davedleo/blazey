@@ -82,7 +82,7 @@ class Module(ABC):
         self.params: dict[str, np.ndarray] = dict()
         self.buffers: dict[str, np.ndarray] = dict()
         self.grads: dict[str, np.ndarray] = dict()
-        self.regularized: dict[str] = set()
+        self.regularized: set[str] = set()  # keys of the params the optimizer may regularize (weight decay)
 
     def __str__(self) -> str:
         return f"{self._name or self._type}#{self._id}"
@@ -239,10 +239,13 @@ class Module(ABC):
     # ------------------------------------------------------------------ state
 
     def _add_param(self, key: str, value: np.ndarray, regularized: bool = False):
-        """Registers a trainable parameter (cast to DTYPE) and its zero-initialized gradient."""
+        """
+        Registers a trainable parameter (cast to DTYPE) and its zero-initialized gradient.
+        regularized: whether the optimizer may apply weight decay to it (weights yes, biases and norms no).
+        """
         self.params[key] = np.ascontiguousarray(value, dtype=DTYPE)
         self.grads[key] = np.zeros_like(self.params[key])
-        if self.regularized: 
+        if regularized:
             self.regularized.add(key)
 
     def _add_buffer(self, key: str, value: np.ndarray):

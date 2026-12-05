@@ -426,6 +426,14 @@ def test_add_param_casts_and_allocates_grads():
         assert not m.grads[k].any()
 
 
+def test_add_param_regularized_flag():
+    m = Identity()
+    assert m.regularized == set()
+    m._add_param("w", np.ones(3), regularized=True)
+    m._add_param("b", np.zeros(3))  # default: not regularized
+    assert m.regularized == {"w"}
+
+
 def test_getters_return_references_by_default():
     m = Linear(3, 2)
     assert m.get_params() is m.params

@@ -40,6 +40,7 @@ def test_state():
     assert np.all(layer.params["w"] == 1) and np.all(layer.params["b"] == 0)
     assert np.all(layer.buffers["running_mean"] == 0) and np.all(layer.buffers["running_var"] == 1)
     assert all(a.dtype == DTYPE for a in (*layer.params.values(), *layer.buffers.values()))
+    assert layer.regularized == set()  # scale and shift are not regularized
 
 
 @pytest.mark.parametrize("mu", [0.0, -0.1, 1.5])
