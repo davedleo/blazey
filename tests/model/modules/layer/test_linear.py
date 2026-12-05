@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from blazey.model.modules.module import DTYPE, Module
+from blazey.dtype import DTYPE
+from blazey.model.modules.module import Module
 from blazey.model.modules.layer import Layer, Linear
 from blazey.model.modules.layer.initialization import Constant, XavierNormal
 from tests.gradcheck import check_gradients

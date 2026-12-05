@@ -19,6 +19,7 @@ Development is a loop between me and my coding agent, with me keeping ownership 
 - **Public method wraps an abstract hook.** For example, `forward()` wraps `function()` and `initialize()` wraps `sample()`. Subclasses implement only the hook, which contains the math.
 - **Configs.** `get_config()` returns JSON-serializable constructor arguments, and `cls(**config)` rebuilds the object.
 - **In-place state.** Parameters, gradients and buffers are updated in place, so references held by optimizers stay valid. Gradients are accumulated with `+=` and never reassigned.
+- **float32 everywhere.** Every array the library creates is `DTYPE = float32` ([blazey/dtype.py](blazey/dtype.py)): `_add_param` and `_add_buffer` cast parameters and buffers, gradients are allocated with the same dtype, `load_params`/`load_buffers` cast in place, and `Initializer.initialize` casts the samples. float32 halves memory and roughly doubles the speed of matmuls and element-wise ops, and its precision is far below the noise of minibatch training. Constants must be representable next to 1 in float32 (`eps = 1e-7`, not `1e-12`), and plain Python floats never upcast float32 arrays (a float64 array or `np.float64` scalar does). Gradient checks run in float64. `tests/test_dtype.py` checks every registered class, so new ones are covered automatically.
 - **Decisions use state, not family.** Optimizers and saving look at `params` and `buffers`, never at `family`.
 - **Tests.** Every component has unit tests, and every `gradients` is checked against finite differences.
 
@@ -108,7 +109,7 @@ class Linear(Layer, type="module.layer.linear"):
         return {"in_features": self.in_features, "out_features": self.out_features, "w_init": self.w_init.to_config()}
 ```
 
-Use `_add_param` for trainable arrays (cast to `float32`, zero gradient allocated) and `_add_buffer` for non-trainable state (e.g. running statistics).
+Use `_add_param` for trainable arrays (cast to `float32`, zero gradient allocated) and `_add_buffer` for non-trainable state (cast to `float32`, e.g. running statistics). A module whose constructor has required arguments must be added to `MODULE_SPECS` in [tests/test_dtype.py](tests/test_dtype.py).
 
 Every new module gets unit tests, with its gradients checked against finite differences by `check_gradients` ([tests/gradcheck.py](tests/gradcheck.py)).
 
@@ -132,7 +133,7 @@ Linear(8, 3, w_init={"type": "initializer.xavier_normal", "gain": 0.5})        #
 | `initializer.kaiming_normal`, `initializer.kaiming_uniform` | variance scaling, fan = fan_in, gain √2 (ReLU) |
 | `initializer.orthogonal` | (semi-)orthogonal matrix scaled by gain |
 
-Fans follow the weight layouts: `(in, out)` for linear layers and `(out, in, *kernel)` for convolutions. To write a new initializer, implement `sample(shape)` and `get_config()`. Callers use `initialize(shape)`, which wraps `sample`. Randomness comes from the global NumPy generator, so call `np.random.seed` for reproducible runs.
+Fans follow the weight layouts: `(in, out)` for linear layers and `(out, in, *kernel)` for convolutions. To write a new initializer, implement `sample(shape)` and `get_config()`. Callers use `initialize(shape)`, which wraps `sample` and casts the result to `float32`. Randomness comes from the global NumPy generator, so call `np.random.seed` for reproducible runs.
 
 ### Graph
 

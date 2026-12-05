@@ -173,7 +173,7 @@ def test_orthogonal(shape):
     gain = 2.0
     q = Orthogonal(gain).initialize(shape).reshape(shape[0], -1) / gain
     gram = q @ q.T if q.shape[0] <= q.shape[1] else q.T @ q
-    assert np.allclose(gram, np.eye(min(q.shape)))
+    assert np.allclose(gram, np.eye(min(q.shape)), atol=1e-6)  # float32 samples: off-diagonals ~1e-7
 
 
 def test_orthogonal_needs_two_dimensions():

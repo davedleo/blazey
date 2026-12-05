@@ -4,10 +4,8 @@ from typing import Any
 
 import numpy as np
 
+from blazey.dtype import DTYPE
 from blazey.registry import MODULE, MODULE_FAMILIES, parse_type
-
-
-DTYPE = np.float32
 
 
 class Module(ABC):
@@ -233,7 +231,7 @@ class Module(ABC):
         self.grads[key] = np.zeros_like(self.params[key])
 
     def _add_buffer(self, key: str, value: np.ndarray):
-        """Registers a non-trainable state array (e.g. running statistics), saved but never optimized."""
+        """Registers a non-trainable state array (cast to DTYPE, e.g. running statistics), saved but never optimized."""
         self.buffers[key] = np.ascontiguousarray(value, dtype=DTYPE)
 
     @staticmethod

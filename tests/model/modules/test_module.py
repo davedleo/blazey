@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from blazey.model.modules.module import DTYPE, Module
+from blazey.dtype import DTYPE
+from blazey.model.modules.module import Module
 
 
 # ---------------------------------------------------------------------- test modules
