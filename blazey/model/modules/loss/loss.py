@@ -13,8 +13,9 @@ class Loss(Module):
         y_pred.link(loss)    # prev[1]: the prediction
 
     Contract for subclasses:
+        - cache: intermediate results for gradients, filled during a training forward, emptied by clear()
         - _n_inputs: the number of inputs, declared by every concrete loss (2 for (y_true, y_pred))
-        - function(y_true, y_pred, ...) returns the loss as a scalar (0-d DTYPE array), averaged over the batch
+        - function(y_true, y_pred, ...) returns the loss as a DTYPE scalar, averaged over the batch
         - gradients(dy) receives dy = None (the loss starts the chain) and returns one gradient per input,
           None for the inputs that need none (the target): nothing is pushed to them
     """
@@ -23,10 +24,12 @@ class Loss(Module):
     _n_inputs: int | None = None
     _is_sink: bool = True
 
-    def __init__(self, name: str | None = None): 
+    def __init__(self, name: str | None = None):
         super().__init__(name)
-        self.cache: dict[str, np.ndarray]
+        # Intermediate results needed by gradients (e.g. the softmax of CrossEntropy), training forward only
+        self.cache: dict[str, np.ndarray] = dict()
 
-    def clear(self): 
+    def clear(self):
+        """Drops the cached x, y, dy and the loss cache."""
         super().clear()
         self.cache.clear()
