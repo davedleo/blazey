@@ -178,6 +178,28 @@ A module that received no gradient (not on a path to a loss) is skipped, except 
 - `load_params`, `load_buffers` write into the existing arrays in place, check shapes and, with `strict=True` (default), raise on missing or unexpected keys.
 - `zero_grads()` resets gradients in place, `clear()` drops the cached activations.
 
+## Model graph
+
+`Graph` ([blazey/model/graph.py](blazey/model/graph.py)) is the structure of a model: modules, edges, order and keys. It holds no arrays and runs nothing (the `Model`, to do, runs it). It is built once from the named inputs, and is read-only afterwards: link more modules, then build a new graph.
+
+```python
+x, y = Input(name="x"), Input(name="y")
+logits = x.link(Linear(4, 8)).link(ReLU()).link(Linear(8, 3))
+y.link(loss := CrossEntropy())
+logits.link(loss)
+logits.link(Softmax()).link(Output(name="probs"))
+
+graph = Graph([x, y])
+graph.modules        # {"module.flow.input.0": x, ..., "module.layer.linear.1": ..., "module.flow.output.0": ...}
+graph.schedule({"x", "y"})   # every module: losses and outputs (training, validation)
+graph.schedule({"x"})        # the loss branch and y skipped (inference)
+```
+
+- **Discovery:** every module reachable from the inputs through `next`, so outputs and losses are found, not listed.
+- **Validation:** inputs are named and unique, every source is a listed `Input`, every module has its declared inputs, every branch ends in a sink (`Output` or loss), no cycles.
+- **Order and keys:** topological (Kahn's algorithm), deterministic: inputs in the given order, then `next` in link order. Keys are `<type>.<index>`, counted per type along the order, so the same wiring always gets the same keys.
+- **Schedule:** the data decides what runs, not the mode. `schedule(fed)` returns, in order, the ancestors of the sinks whose inputs are all fed. A branch that leads only to sinks that can't run is skipped. Cached per set of names.
+
 ## Tests
 
 ```bash
