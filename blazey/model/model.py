@@ -43,7 +43,10 @@ class Model:
         return values 
 
     def _backward(self): 
-        ... 
+        for module in self._last_schedule: 
+            module.zero_dy()
+        for module in reversed(self._last_schedule): 
+            module.backward()
 
     def train(self): 
         self._is_training = True 
