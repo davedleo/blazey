@@ -236,6 +236,10 @@ class Module(ABC):
         for g in self.grads.values():
             g.fill(0)
 
+    def zero_dy(self):
+        """Drops the accumulated output gradient, before a new backward pass (x and y are kept)."""
+        self.dy = None
+
     # ------------------------------------------------------------------ state
 
     def _add_param(self, key: str, value: np.ndarray, regularized: bool = False):
