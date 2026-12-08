@@ -180,7 +180,7 @@ A module that received no gradient (not on a path to a loss) is skipped, except 
 
 ## Model graph
 
-`Graph` ([blazey/model/graph.py](blazey/model/graph.py)) is the structure of a model: modules, edges, order and keys. It holds no arrays and runs nothing (the `Model`, to do, runs it). It is built once from the named inputs, and is read-only afterwards: link more modules, then build a new graph.
+`Graph` ([blazey/model/graph.py](blazey/model/graph.py)) is the structure of a model: modules, edges, order and keys. It holds no arrays and runs nothing (the `Model` runs it). It is built once from the named inputs, and is read-only afterwards: link more modules, then build a new graph.
 
 ```python
 x, y = Input(name="x"), Input(name="y")
@@ -199,6 +199,29 @@ graph.schedule({"x"})        # the loss branch and y skipped (inference)
 - **Validation:** inputs are named and unique, every source is a listed `Input`, every module has its declared inputs, every branch ends in a sink (`Output` or loss), no cycles.
 - **Order and keys:** topological (Kahn's algorithm), deterministic: inputs in the given order, then `next` in link order. Keys are `<type>.<index>`, counted per type along the order, so the same wiring always gets the same keys.
 - **Schedule:** the data decides what runs, not the mode. `schedule(fed)` returns, in order, the ancestors of the sinks whose inputs are all fed. A branch that leads only to sinks that can't run is skipped. Cached per set of names.
+
+## Model
+
+`Model` ([blazey/model/model.py](blazey/model/model.py)) is the user API over a `Graph`: named data in, named results out. It never does math (the modules do) and runs modules in one place only (`_run`).
+
+```python
+model = Model([x, y])
+
+model.train()
+results = model.forward({"x": X, "y": Y})   # {"loss": 0.42, "probs": ...}
+model.backward()
+optimizer.step()
+model.zero_grads()
+
+model.eval()
+model.forward({"x": X, "y": Y})             # validation: loss and outputs, nothing cached
+model.forward({"x": X})                     # inference: {"probs": ...}, the loss branch is skipped
+```
+
+- **What runs** is decided by the data (`Graph.schedule`), **caching** by the mode: `train()` keeps what backward needs, `eval()` keeps nothing.
+- **Results** are keyed by the sink's `name`, or by its graph key when it has none. Names must be unique.
+- **`backward()`** backpropagates the losses of the last training forward: it resets every `dy` (`Module.zero_dy`), then runs the schedule in reverse. It raises after an eval forward or a forward that computed no loss.
+- **Gradients accumulate** across backward calls (micro-batches): `zero_grads()` resets them, usually after the optimizer step.
 
 ## Tests
 

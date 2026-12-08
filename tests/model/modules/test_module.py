@@ -292,6 +292,15 @@ def test_forward_caches_references_in_training(rng):
     assert m.y is y
 
 
+def test_zero_dy_keeps_the_forward_cache(rng):
+    m = Identity()
+    m.train()
+    m.forward(rng.normal(size=3))
+    m.accumulate(np.ones(3))
+    m.zero_dy()
+    assert m.dy is None and m.x is not None and m.y is not None
+
+
 def test_eval_clears_cache(rng):
     m = Identity()
     m.train()
