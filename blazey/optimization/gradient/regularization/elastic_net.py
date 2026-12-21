@@ -20,10 +20,9 @@ class ElasticNet(Regularizer, type="regularizer.elastic_net"):
             l1: float = 0.5,
             l2: float = 0.5,
             normalize: bool = False,
-            gamma: float = 1e-4,
-            forward_evaluation: bool = False
+            gamma: float = 1e-4
     ):
-        super().__init__(gamma, forward_evaluation)
+        super().__init__(gamma)
         if l1 < 0 or l2 < 0:
             raise ValueError(f"l1 and l2 must be non-negative, got l1={l1}, l2={l2}")
 

@@ -85,7 +85,3 @@ def test_elastic_net_normalize():
     regularizer = ElasticNet(l1=1.0, l2=3.0, normalize=True)
     assert (regularizer.l1, regularizer.l2) == (0.25, 0.75)
 
-
-def test_forward_evaluation(w):
-    assert L2(gamma=0.1).forward(w) is None
-    assert L2(gamma=0.1, forward_evaluation=True).forward(w) == L2(gamma=0.1).function(w)

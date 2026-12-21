@@ -11,8 +11,8 @@ class L1(Regularizer, type="regularizer.l1"):
         gradient(w) = gamma * sign(w)    (subgradient 0 at w = 0)
     """
 
-    def __init__(self, gamma: float = 1e-4, forward_evaluation: bool = False):
-        super().__init__(gamma, forward_evaluation)
+    def __init__(self, gamma: float = 1e-4):
+        super().__init__(gamma)
 
     def function(self, param: np.ndarray) -> float:
         return self.gamma * float(np.abs(param).sum())

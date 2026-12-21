@@ -44,12 +44,11 @@ class Regularizer(ABC):
             cls._family = family
             Regularizer._registry[type] = cls
 
-    def __init__(self, gamma: float, forward_evaluation: bool = False):
+    def __init__(self, gamma: float):
         if gamma < 0:
             raise ValueError(f"gamma must be non-negative, got {gamma}")
 
         self.gamma = gamma
-        self.forward_evaluation = forward_evaluation
 
     def __repr__(self) -> str:
         args = ", ".join(f"{k}={v!r}" for k, v in self.get_config().items())
@@ -109,17 +108,11 @@ class Regularizer(ABC):
         """Penalty gradient w.r.t. param, a new array of the same shape."""
         pass
 
-    def forward(self, param: np.ndarray) -> float | None:
-        """Penalty value if forward_evaluation is on, None otherwise (skips the computation)."""
-        if self.forward_evaluation:
-            return self.function(param)
-        return None
-
     # ------------------------------------------------------------------ config
 
     def get_config(self) -> dict[str, Any]:
         """JSON-serializable constructor arguments (extend in subclasses)."""
-        return {"gamma": self.gamma, "forward_evaluation": self.forward_evaluation}
+        return {"gamma": self.gamma}
 
     def to_config(self) -> dict[str, Any]:
         """Full specification, inverse of Regularizer.get: {"type": ..., **get_config()}."""
