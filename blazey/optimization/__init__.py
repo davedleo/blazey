@@ -1,10 +1,12 @@
 from .optimizer import Optimizer
-from .gradient import GradientOptimizer, StochasticGradientDescent
-from .gradient_free import GradientFreeOptimizer
+from .gradient import Adam, GradientOptimizer, StochasticGradientDescent
+from .gradient_free import GradientFreeOptimizer, ParticleSwarm
 
 __all__ = [
     "Optimizer",
     "GradientOptimizer",
     "StochasticGradientDescent",
-    "GradientFreeOptimizer"
+    "Adam",
+    "GradientFreeOptimizer",
+    "ParticleSwarm"
 ]
