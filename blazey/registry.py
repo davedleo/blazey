@@ -25,11 +25,12 @@ INITIALIZER: str = "initializer"
 OPTIMIZER: str = "optimizer"
 
 MODULE_FAMILIES: tuple[str, ...] = ("layer", "activation", "flow", "loss")
+OPTIMIZER_FAMILIES: tuple[str, ...] = ("gradient", "gradient_free")
 
 HIERARCHY: dict[str, tuple[str, ...]] = {
     MODULE: MODULE_FAMILIES,
     INITIALIZER: (),
-    OPTIMIZER: (),
+    OPTIMIZER: OPTIMIZER_FAMILIES,
 }
 
 _SEGMENT = re.compile(r"[a-z0-9_]+")
