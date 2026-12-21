@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from blazey.model.modules.module import Module
-from blazey.registry import HIERARCHY, INITIALIZER, MODULE, OPTIMIZER, parse_type
+from blazey.registry import HIERARCHY, INITIALIZER, MODULE, OPTIMIZER, REGULARIZER, parse_type
 
 
 def test_roots_and_families_are_unique():
@@ -16,7 +16,9 @@ def test_roots_and_families_are_unique():
         ("module.layer.linear", MODULE, ("module", "layer", "linear")),
         ("module.loss.cross_entropy", MODULE, ("module", "loss", "cross_entropy")),
         ("initializer.xavier_uniform", INITIALIZER, ("initializer", "initializer", "xavier_uniform")),
-        ("optimizer.adam", OPTIMIZER, ("optimizer", "optimizer", "adam")),
+        ("optimizer.gradient.adam", OPTIMIZER, ("optimizer", "gradient", "adam")),
+        ("optimizer.gradient_free.particle_swarm", OPTIMIZER, ("optimizer", "gradient_free", "particle_swarm")),
+        ("regularizer.l2", REGULARIZER, ("regularizer", "regularizer", "l2")),
     ],
 )
 def test_parse_type(key, root, expected):
@@ -54,6 +56,19 @@ def test_parse_type_rejects_module_keys(key):
 def test_parse_type_rejects_initializer_keys(key):
     with pytest.raises(ValueError):
         parse_type(key, INITIALIZER)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "optimizer.adam",  # missing family
+        "optimizer.heuristic.particle_swarm",  # unknown family
+        "regularizer.l2",  # other root
+    ],
+)
+def test_parse_type_rejects_optimizer_keys(key):
+    with pytest.raises(ValueError):
+        parse_type(key, OPTIMIZER)
 
 
 @pytest.mark.parametrize(
