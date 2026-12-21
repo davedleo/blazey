@@ -27,7 +27,7 @@ class Optimizer(ABC):
 
     def __init__(self, modules: dict[str, Module]): 
         self.steps = 0
-        
+        self.state: dict = dict() 
         self.params: list[dict[str, Any]] = list()
         for module_key, module in modules.items(): 
             for param_name, param in module.params.items(): 
@@ -50,5 +50,20 @@ class Optimizer(ABC):
     def from_type(cls, key: str) -> "type[Optimizer]": 
         return Optimizer._registry[key]
 
+    @staticmethod 
+    def _copy(state: dict | np.ndarray): 
+        if isinstance(state, dict): 
+            return {k: Optimizer._copy(v) for k, v in state.items()}
+        if isinstance(state, np.ndarray): 
+            return state.copy()
+        return state
+
     def get_config(self) -> dict[str, Any]: 
         return dict() 
+
+    def get_state(self) -> dict: 
+        return {"steps": self.steps, "state": self._copy(self.state)}
+
+    def load_state(self, state: dict): 
+        self.steps = state["steps"]
+        self.state = self._copy(state)
