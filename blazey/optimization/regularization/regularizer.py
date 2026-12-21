@@ -5,7 +5,7 @@ import numpy as np
 
 class Regularizer(ABC):
 
-    def __init__(self, gamma: float = 1e-4, forward_evaluation: bool = False): 
+    def __init__(self, gamma: float, forward_evaluation: bool = False): 
         self.gamma = gamma  
         self.forward_evaluation = forward_evaluation
 
