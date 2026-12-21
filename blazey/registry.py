@@ -23,14 +23,16 @@ import re
 MODULE: str = "module"
 INITIALIZER: str = "initializer"
 OPTIMIZER: str = "optimizer"
+REGULARIZER: str = "regularizer"
 
 MODULE_FAMILIES: tuple[str, ...] = ("layer", "activation", "flow", "loss")
 OPTIMIZER_FAMILIES: tuple[str, ...] = ("gradient", "gradient_free")
 
 HIERARCHY: dict[str, tuple[str, ...]] = {
     MODULE: MODULE_FAMILIES,
-    INITIALIZER: (),
     OPTIMIZER: OPTIMIZER_FAMILIES,
+    INITIALIZER: (),
+    REGULARIZER: (),
 }
 
 _SEGMENT = re.compile(r"[a-z0-9_]+")
