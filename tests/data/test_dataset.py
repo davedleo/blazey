@@ -187,3 +187,23 @@ def test_state_is_a_copy(dataset):
 
     with pytest.raises(ValueError):
         dataset.load_state({"epoch": 0, "batch": 0, "order": np.arange(3)})
+
+
+def test_reset(dataset):
+    dataset.prepare_batches(3, shuffle=True)
+    list(dataset)
+    next(iter(dataset))
+    assert (dataset.epoch, dataset.batch) == (1, 1)
+
+    dataset.reset()
+    assert (dataset.epoch, dataset.batch) == (0, 0)
+    np.testing.assert_array_equal(dataset.order, np.arange(10))
+    assert (dataset.batch_size, dataset.shuffle) == (3, True)  # settings kept
+    assert sorted(sum((samples(b) for b in dataset), [])) == list(range(10))  # a full epoch again
+
+
+def test_prepare_batches_keeps_the_epoch(dataset):
+    dataset.prepare_batches(3)
+    list(dataset)
+    dataset.prepare_batches(5)
+    assert (dataset.epoch, dataset.batch) == (1, 0)

@@ -29,7 +29,8 @@ class Dataset:
         - batch: next batch of the current epoch. Breaking out of the loop keeps it: the next loop resumes
           the same epoch, with the same order
         - order: sample order of the current epoch, drawn from the global numpy generator when shuffling
-        get_state / load_state save and restore them (exact resume also needs np.random.get_state()).
+        get_state / load_state save and restore them (exact resume also needs np.random.get_state()),
+        reset() goes back to epoch 0, batch 0, samples in order.
     """
 
     def __init__(self, **data: Any):
@@ -43,8 +44,7 @@ class Dataset:
             raise ValueError(f"all arrays need the same number of samples (first axis), got {n_samples}")
         self.n_samples: int = next(iter(n_samples.values()))
 
-        self.epoch: int = 0
-        self.batch: int = 0
+        self.reset()
         self.prepare_batches(max(self.n_samples, 1))
 
     def __len__(self) -> int:
@@ -68,7 +68,7 @@ class Dataset:
     # ------------------------------------------------------------------ batches
 
     def prepare_batches(self, batch_size: int, shuffle: bool = False, drop_last: bool = False):
-        """Sets how the data is served. Restarts the current epoch (in order until the next shuffle)."""
+        """Sets how the data is served. Restarts the current epoch (in order until the next shuffle), keeps epoch."""
         if batch_size < 1:
             raise ValueError(f"batch_size must be at least 1, got {batch_size}")
 
@@ -77,6 +77,12 @@ class Dataset:
         self.drop_last = drop_last
         self.order = np.arange(self.n_samples)
         self.batch = 0
+
+    def reset(self):
+        """Back to the start: epoch 0, first batch, samples in order (the batch settings are kept)."""
+        self.epoch: int = 0
+        self.batch: int = 0
+        self.order: np.ndarray = np.arange(self.n_samples)
 
     @property
     def n_batches(self) -> int:
