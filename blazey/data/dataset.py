@@ -1,20 +1,29 @@
-from abc import ABC, abstractmethod 
-from typing import Any 
+from abc import ABC
 
 import numpy as np
 
-from blazey.dtype import DTYPE
 
-
-class Dataset: 
+class Dataset(ABC): 
 
     def __init__(self, **data): 
         self.data = {k: np.asarray(v) for k, v in data.items()}
         self.size = len(next(iter(self.data.values())))
+        self.epoch = 0 
+        self.size = 0
         self.prepare_batches(self.size)
 
     def __len__(self) -> int: 
         return self.size 
+
+    def __iter__(self):
+        if self.batch == 0 and self.shuffle:
+            self.order = np.random.permutation(self.size)  # new order only at the start of an epoch
+        while self.batch < self.n_batches:
+            batch = self.get_batch(self.batch)
+            self.batch += 1  # counted before yielding: if the loop breaks here, this batch is done
+            yield batch
+        self.batch = 0
+        self.epoch += 1
 
     def load(self, batch: dict) -> dict: 
         return batch 
@@ -38,16 +47,6 @@ class Dataset:
         batch = {k: v[indices] for k, v in self.data.items()}
         batch = self.load(batch)
         return self.preprocess(batch)
-
-    def __iter__(self):
-        if self.batch == 0 and self.shuffle:
-            self.order = np.random.permutation(self.size)  # new order only at the start of an epoch
-        while self.batch < self.n_batches:
-            batch = self.get_batch(self.batch)
-            self.batch += 1  # counted before yielding: if the loop breaks here, this batch is done
-            yield batch
-        self.batch = 0
-        self.epoch += 1
 
     def get_state(self) -> dict:
         return {"epoch": self.epoch, "batch": self.batch, "order": self.order.copy()}
