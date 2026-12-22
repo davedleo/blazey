@@ -12,6 +12,7 @@ from . import registry
 from .dtype import DTYPE
 from . import model
 from . import optimization
+from . import data
 
 
 __version__ = "0.1.0"
@@ -21,4 +22,5 @@ __all__ = [
     "registry",
     "model",
     "optimization",
+    "data",
 ]
