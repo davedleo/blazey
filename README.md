@@ -62,20 +62,25 @@ Each family has an abstract base class that sets `_family`. A base class isn't r
 | `Layer` ([layer.py](blazey/model/modules/layer/layer.py)) | `layer` | `Linear`, `BatchNormalization` |
 | `Activation` ([activation.py](blazey/model/modules/activation/activation.py)) | `activation` | `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax` |
 | `Flow` ([flow.py](blazey/model/modules/flow/flow.py)) | `flow` | `Input`, `Output` |
-| `Loss` ([loss.py](blazey/model/modules/loss/loss.py)) | `loss` | `MSE`, `CrossEntropy` |
+| `Loss` ([loss.py](blazey/model/modules/loss/loss.py)) | `loss` | `MSE`, `CrossEntropy`, `CategoricalCrossEntropy` |
 
 `Layer` adds `self.cache`, which holds the intermediate results that `gradients` needs beyond the cached `x` and `y`. It is filled only during a training forward and emptied by `clear()`.
 
 `Flow` modules route arrays without learning. `Input` is the entry point of the graph and `Output` marks the arrays returned at inference, where only the ancestors of the outputs run, so the loss branch and the target `Input` are skipped. Both are O(1) identities that return a read-only view: no copy, but a module (or a user) writing into the data or into a prediction raises instead of corrupting the caller's array or a cached `y` that backward still needs. `Input` doesn't cast: data is converted to `float32` once, by the Dataset. `Input` keeps the gradient with respect to the data in `dy`.
 
-`Loss` modules take the target first and the prediction second (`function(y_true, y_pred)`), and return a scalar averaged over the batch. The base accepts any number of inputs, so a loss can have more components (e.g. a mask), and each concrete loss declares its count (2 for `MSE` and `CrossEntropy`). `gradients(dy)` receives `None`, since the loss starts the chain, and returns one gradient per input, `None` for the target and any other input that needs none. Classification losses take logits and fuse the activation (e.g. `CrossEntropy` applies softmax itself, so its gradient is `softmax(x) - y`). `CrossEntropy` takes one-hot or probability targets with classes on the last axis, and averages over the samples (every other axis, so `(N, T, C)` sequences work too). `MSE` averages over all elements. Like `Layer`, `Loss` has a `cache` for what `gradients` needs (the softmax of `CrossEntropy`), filled only by a training forward. Softmax then goes on the inference branch only:
+`Loss` modules take the target first and the prediction second (`function(y_true, y_pred)`), and return a scalar averaged over the batch. The base accepts any number of inputs, so a loss can have more components (e.g. a mask), and each concrete loss declares its count (2 for `MSE` and the cross-entropies). `gradients(dy)` receives `None`, since the loss starts the chain, and returns one gradient per input, `None` for the target and any other input that needs none. Classification losses take logits and fuse the activation (the cross-entropies apply softmax themselves, so their gradient is `softmax(x) - y`). Both average over the samples (every axis but the last, the classes, so `(N, T, C)` sequences work too):
+
+- `CategoricalCrossEntropy` takes integer class labels, one per sample (`(N,)` for `(N, C)` logits). It never builds the one-hot: the value gathers one log-probability per sample, and the gradient is the cached softmax with 1 subtracted at the true class, in place.
+- `CrossEntropy` takes target distributions with the shape of the logits: one-hot, soft labels, label smoothing, mixup or distillation targets. Every row must sum to 1, since the gradient `softmax(x) - y` is exact only then: it is checked on every forward, so multi-hot targets raise instead of training on a wrong gradient.
+
+`MSE` averages over all elements. Like `Layer`, `Loss` has a `cache` for what `gradients` needs (the softmax of the cross-entropies), filled only by a training forward. Softmax then goes on the inference branch only:
 
 ```python
 x, y = Input(name="x"), Input(name="y")
 logits = x.link(Linear(784, 128)).link(ReLU()).link(Linear(128, 10))
 
-loss = CrossEntropy()
-y.link(loss)                                       # prev[0]: y_true
+loss = CategoricalCrossEntropy()
+y.link(loss)                                       # prev[0]: y_true, integer labels
 logits.link(loss)                                  # prev[1]: y_pred
 logits.link(Softmax()).link(Output(name="probs"))  # inference: the loss branch is skipped
 ```
@@ -185,7 +190,7 @@ A module that received no gradient (not on a path to a loss) is skipped, except 
 ```python
 x, y = Input(name="x"), Input(name="y")
 logits = x.link(Linear(4, 8)).link(ReLU()).link(Linear(8, 3))
-y.link(loss := CrossEntropy())
+y.link(loss := CategoricalCrossEntropy())
 logits.link(loss)
 logits.link(Softmax()).link(Output(name="probs"))
 

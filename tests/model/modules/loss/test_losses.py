@@ -7,7 +7,7 @@ from blazey.dtype import DTYPE
 from blazey.model.modules.module import Module
 from blazey.model.modules.flow import Input, Output
 from blazey.model.modules.layer import Linear
-from blazey.model.modules.loss import CrossEntropy, Loss, MSE
+from blazey.model.modules.loss import CategoricalCrossEntropy, CrossEntropy, Loss, MSE
 
 
 # ---------------------------------------------------------------------- base class
@@ -169,7 +169,11 @@ SHAPES = [(6,), (4, 5), (2, 3, 4)]
 # ---------------------------------------------------------------------- identity
 
 
-@pytest.mark.parametrize("cls, type", [(MSE, "module.loss.mse"), (CrossEntropy, "module.loss.cross_entropy")])
+@pytest.mark.parametrize("cls, type", [
+    (MSE, "module.loss.mse"),
+    (CrossEntropy, "module.loss.cross_entropy"),
+    (CategoricalCrossEntropy, "module.loss.categorical_cross_entropy"),
+])
 def test_registration(cls, type):
     assert Module.from_type(type) is cls
     loss = cls()
@@ -291,27 +295,139 @@ def test_cross_entropy_caches_softmax_only_in_training():
     assert loss.cache == dict()
 
 
+def test_cross_entropy_soft_targets_with_zeros():
+    """Distributions with exact zeros: zero targets meet finite log-probabilities, the gradient stays exact."""
+    rng = np.random.default_rng(2)
+    t = _soft_labels(rng, (4, 5))
+    t[:, :2] = 0.0
+    t /= t.sum(axis=-1, keepdims=True)
+    x = rng.normal(size=(4, 5)) * 3
+    loss = CrossEntropy()
+    _, (_, dx) = _backward(loss, t, x)
+    np.testing.assert_allclose(dx, _numerical_gradient(loss, t, x), rtol=1e-5, atol=1e-8)
+
+
+@pytest.mark.parametrize("t", [
+    np.ones((4, 5)),  # multi-hot: rows sum to 5, the gradient would be wrong
+    np.full((4, 5), 0.1),  # rows sum to 0.5
+], ids=["multi_hot", "unnormalized"])
+def test_cross_entropy_rejects_targets_not_summing_to_one(t):
+    with pytest.raises(ValueError, match="sum"):
+        CrossEntropy().forward(t, np.zeros((4, 5)))
+
+
+def test_cross_entropy_rejects_labels_and_shape_mismatch():
+    with pytest.raises(ValueError, match="CategoricalCrossEntropy"):
+        CrossEntropy().forward(np.array([0, 2, 1, 4]), np.zeros((4, 5)))  # integer labels
+    with pytest.raises(ValueError, match="shape"):
+        CrossEntropy().forward(_one_hot(np.random.default_rng(0), (4, 3)), np.zeros((4, 5)))
+
+
+# ---------------------------------------------------------------------- CategoricalCrossEntropy
+
+
+def _labels(rng, shape):
+    """Integer labels for logits of the given shape: one class id per sample."""
+    return rng.integers(0, shape[-1], size=shape[:-1])
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_categorical_matches_cross_entropy_on_one_hot(shape):
+    """Same value and gradient as CrossEntropy on the one-hot of the labels."""
+    rng = np.random.default_rng(0)
+    labels, x = _labels(rng, shape), rng.normal(size=shape)
+    one_hot = np.eye(shape[-1])[labels]
+
+    value, (dt, dx) = _backward(CategoricalCrossEntropy(), labels, x)
+    expected_value, (_, expected_dx) = _backward(CrossEntropy(), one_hot, x)
+    assert dt is None
+    assert np.isclose(value, expected_value)
+    np.testing.assert_allclose(dx, expected_dx, rtol=1e-12, atol=1e-15)
+
+
+def test_categorical_is_negative_log_likelihood():
+    x = np.array([[2.0, 1.0, 0.1], [0.5, 2.5, -1.0]])
+    p = np.exp(_log_softmax(x))
+    value = CategoricalCrossEntropy().forward(np.array([0, 2]), x)
+    assert np.isclose(value, -(np.log(p[0, 0]) + np.log(p[1, 2])) / 2)
+
+
+@pytest.mark.parametrize("shape", [(4, 5), (2, 3, 4)])
+def test_categorical_gradients(shape):
+    rng = np.random.default_rng(1)
+    labels, x = _labels(rng, shape), rng.normal(size=shape)
+    loss = CategoricalCrossEntropy()
+    _, (_, dx) = _backward(loss, labels, x)
+    np.testing.assert_allclose(dx, _numerical_gradient(loss, labels, x), rtol=1e-5, atol=1e-8)
+
+
+def test_categorical_extreme_logits_are_stable():
+    x = np.array([[-1000.0, 0.0, 1000.0], [1000.0, -1000.0, 0.0]], dtype=DTYPE)
+    labels = np.array([0, 0])  # first row: confidently wrong
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        value, (_, dx) = _backward(CategoricalCrossEntropy(), labels, x)
+    assert np.isfinite(value) and np.all(np.isfinite(dx))
+    assert np.isclose(value, 2000.0 / 2)
+
+
+def test_categorical_caches_softmax_only_in_training():
+    rng = np.random.default_rng(0)
+    labels, x = _labels(rng, (4, 5)), rng.normal(size=(4, 5))
+    loss = CategoricalCrossEntropy()
+    loss.forward(labels, x)
+    assert loss.cache == dict()
+
+    loss.train()
+    loss.forward(labels, x)
+    np.testing.assert_allclose(loss.cache["p"], np.exp(_log_softmax(x)))
+    loss.gradients(None)
+    assert loss.cache == dict()  # the softmax became the gradient, in place
+
+
+@pytest.mark.parametrize("labels, match", [
+    (np.array([0.0, 1.0, 2.0, 1.0]), "integer"),  # float labels
+    (np.array([0, 1, 2]), "one label per sample"),  # wrong length
+    (np.eye(5, dtype=int)[[0, 1, 2, 3]], "CrossEntropy"),  # one-hot
+    (np.array([0, 1, 5, 2]), r"\[0, 5\)"),  # out of range
+    (np.array([0, -1, 2, 1]), r"\[0, 5\)"),  # negative: would silently wrap around
+])
+def test_categorical_rejects_invalid_labels(labels, match):
+    with pytest.raises(ValueError, match=match):
+        CategoricalCrossEntropy().forward(labels, np.zeros((4, 5)))
+
+
 # ---------------------------------------------------------------------- shared behaviour
 
 
-@pytest.mark.parametrize("cls", [MSE, CrossEntropy])
+def _target(cls, rng, shape):
+    """Target in the format each loss expects: labels for CategoricalCrossEntropy, one-hot otherwise."""
+    return _labels(rng, shape) if cls is CategoricalCrossEntropy else _one_hot(rng, shape)
+
+
+SHARED = [MSE, CrossEntropy, CategoricalCrossEntropy]
+
+
+@pytest.mark.parametrize("cls", SHARED)
 def test_inputs_are_not_modified(cls):
     rng = np.random.default_rng(0)
-    t, x = _one_hot(rng, (4, 5)), rng.normal(size=(4, 5))
+    t, x = _target(cls, rng, (4, 5)), rng.normal(size=(4, 5))
     t.flags.writeable = False  # any write raises, as with the read-only views of Input
     x.flags.writeable = False
     _backward(cls(), t, x)
 
 
-@pytest.mark.parametrize("cls", [MSE, CrossEntropy])
+@pytest.mark.parametrize("cls", SHARED)
 def test_float32_value_and_gradient(cls):
     rng = np.random.default_rng(0)
-    t, x = _one_hot(rng, (4, 5)).astype(DTYPE), rng.normal(size=(4, 5)).astype(DTYPE)
+    t, x = _target(cls, rng, (4, 5)), rng.normal(size=(4, 5)).astype(DTYPE)
+    if t.dtype.kind == "f":
+        t = t.astype(DTYPE)
     value, (_, dx) = _backward(cls(), t, x)
     assert value.dtype == DTYPE and dx.dtype == DTYPE
 
 
-@pytest.mark.parametrize("cls", [MSE, CrossEntropy])
+@pytest.mark.parametrize("cls", SHARED)
 def test_graph_backward_reaches_the_data(cls):
     """Input(x) -> Linear -> loss <- Input(y): the Linear weights get the numerical gradient, y nothing."""
     rng = np.random.default_rng(0)
@@ -322,7 +438,9 @@ def test_graph_backward_reaches_the_data(cls):
     lin.load_params({"w": rng.normal(size=(3, 4)), "b": rng.normal(size=4)})
     order = [x_in, y_in, lin, loss]
 
-    x, t = rng.normal(size=(5, 3)).astype(DTYPE), _one_hot(rng, (5, 4)).astype(DTYPE)
+    x, t = rng.normal(size=(5, 3)).astype(DTYPE), _target(cls, rng, (5, 4))
+    if t.dtype.kind == "f":
+        t = t.astype(DTYPE)
     for m in order:
         m.train()
     loss.forward(y_in.forward(t), lin.forward(x_in.forward(x)))
