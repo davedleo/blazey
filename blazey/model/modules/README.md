@@ -1,0 +1,177 @@
+# Modules
+
+Every building block of a model (layer, activation, flow, loss) is a node of a computational graph and extends `Module` ([module.py](module.py)). A module holds its parameters, buffers and gradients, implements its forward and backward math, and knows its neighbours in the graph. The graph as a whole is handled by `Graph` and `Model` ([../README.md](../README.md)).
+
+- [Families](#families)
+- [Linking a graph](#linking-a-graph)
+- [Forward and backward](#forward-and-backward)
+- [Parameters, buffers and state](#parameters-buffers-and-state)
+- [Identity](#identity)
+- [Initializers](#initializers)
+- [Writing a module](#writing-a-module)
+
+## Families
+
+Each family has an abstract base class that sets `_family`. Bases aren't registered (they have no `type`), and their subclasses must use types `module.<family>.<name>`: `class Foo(Layer, type="module.loss.foo")` raises at class definition.
+
+| Base | Family | Implemented |
+|---|---|---|
+| `Layer` ([layer/layer.py](layer/layer.py)) | `layer` | `Linear`, `BatchNormalization` |
+| `Activation` ([activation/activation.py](activation/activation.py)) | `activation` | `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax` |
+| `Flow` ([flow/flow.py](flow/flow.py)) | `flow` | `Input`, `Output` |
+| `Loss` ([loss/loss.py](loss/loss.py)) | `loss` | `MSE`, `CrossEntropy`, `CategoricalCrossEntropy` |
+
+### Layers
+
+Layers hold trainable parameters. `Layer` adds `self.cache` for the intermediate results that `gradients` needs beyond the cached `x` and `y`: it is filled only during a training forward and emptied by `clear()`.
+
+- `Linear(in_features, out_features, use_bias=True, w_init=..., b_init=...)`: `y = x @ w + b` on the last axis, any leading axes. The weights are regularized, the bias isn't.
+- `BatchNormalization(num_features, mu, eps)`: batch statistics in training, running statistics (buffers) in evaluation.
+
+### Activations
+
+Element-wise or per-axis functions without parameters: `ReLU`, `LeakyReLU(alpha)`, `Sigmoid`, `Tanh`, `Softmax(axis=-1)`. Softmax normalizes along `axis` (the last one by default, the classes); losses fuse it, so it belongs to the inference branch only.
+
+### Flows
+
+Flows route arrays without learning.
+
+- `Input` is the entry point of the graph, fed by name (`Input(name="X")` receives `data["X"]`). It keeps the gradient with respect to the data in `dy`.
+- `Output` marks the arrays returned at inference. Only the ancestors of the fed sinks run, so at inference the loss branch and the target `Input` are skipped.
+
+Both are O(1) identities that return a read-only view: no copy, but a module (or a user) writing into the data or into a prediction raises instead of corrupting the caller's array or a cached `y` that backward still needs. `Input` doesn't cast: data is converted to `float32` once, by the `Dataset`. Combining arrays (`Add`, `Concatenate`, `Flatten`, `Reshape`) is the job of flows still to come.
+
+### Losses
+
+Losses take the target first and the prediction second, `function(y_true, y_pred)`, and return a scalar averaged over the batch. The base accepts any number of inputs, so a loss can have more components (a mask, sample weights), and each concrete loss declares its count (2 for the current ones). `gradients(dy)` receives `None`, since the loss starts the chain, and returns one gradient per input, `None` for the target. Like `Layer`, `Loss` has a `cache`, filled only by a training forward.
+
+| Loss | `y_true` | `y_pred` | Gradient |
+|---|---|---|---|
+| `MSE` | same shape as `y_pred` | any | `2 (y_pred - y_true) / size` |
+| `CategoricalCrossEntropy` | integer labels, `y_pred.shape[:-1]`: `(N,)` for `(N, C)` | logits | `(softmax - one_hot) / N` |
+| `CrossEntropy` | distributions, same shape as `y_pred`, rows summing to 1 | logits | `(softmax - y_true) / N` |
+
+- **Classification losses take logits and fuse the softmax**: shifted by the max and computed with log-sum-exp, they are stable for any logits, and the gradient stays bounded.
+- **`CategoricalCrossEntropy`** never builds the one-hot: the value gathers one log-probability per sample, and the gradient is the cached softmax with 1 subtracted at the true class, in place.
+- **`CrossEntropy`** compares target distributions with the softmax: one-hot, soft labels, label smoothing, mixup or distillation targets. Its gradient `softmax - y_true` is exact only when every row sums to 1 (in general it is `softmax · Σy - y`), so this is checked on every forward: multi-hot targets raise instead of training on a wrong gradient.
+- Both cross-entropies average over the samples, every axis but the last, so `(N, T, C)` sequences work too. `MSE` averages over all elements.
+
+```python
+x, y = Input(name="x"), Input(name="y")
+logits = x.link(Linear(784, 128)).link(ReLU()).link(Linear(128, 10))
+
+loss = CategoricalCrossEntropy()
+y.link(loss)                                       # prev[0]: y_true, integer labels
+logits.link(loss)                                  # prev[1]: y_pred
+logits.link(Softmax()).link(Output(name="probs"))  # inference: the loss branch is skipped
+```
+
+## Linking a graph
+
+`a.link(b)` connects `a -> b` and returns `b`, so links can be chained: `a.link(b).link(c)`.
+
+- `prev` is ordered: the order of the `link` calls defines the order of the arguments of `function`.
+- Duplicate edges are allowed (`a.link(add); a.link(add)` computes `a + a`).
+- Each class declares how many inputs it takes in `_n_inputs`, and `link` rejects any extra one. The default is 1 (layers, activations). The `Flow` and `Loss` bases accept any number and concrete classes narrow it: `Input` takes 0, `Output` 1, the losses 2.
+- Classes with `_is_sink = True` (losses, `Output`) can't feed other modules.
+- `Graph` checks the result: every module has all its declared inputs, every source is an `Input`, every branch ends in a sink, no cycles.
+
+## Forward and backward
+
+In training mode (`train()`), `forward` caches references (not copies) to the inputs and the output. `eval()` disables caching and frees the cache.
+
+Backpropagation visits the modules in reverse topological order (the `Model` handles it):
+
+1. each consumer in `next` calls `accumulate(d)` on the module, and the contributions are summed into `dy`;
+2. `backward()` runs once on the total and pushes one gradient per input to `prev`;
+3. losses start the chain, and multiple losses are summed at the modules they share.
+
+A module that received no gradient (not on a path to a loss) is skipped, except sinks: a loss runs with `dy = None`, and `Output` pushes nothing back. A `None` input gradient (a loss target) isn't pushed, so the target's `Input` never receives one.
+
+## Parameters, buffers and state
+
+- `_add_param(key, value, regularized=False)` registers a trainable array: cast to `float32`, contiguous, with a zero gradient of the same shape. `regularized=True` lets the optimizer's regularizer act on it: weights yes, biases and normalization parameters no.
+- `_add_buffer(key, value)` registers non-trainable state, cast to `float32` (e.g. running statistics).
+- `get_params`, `get_buffers`, `get_grads` return the dict itself (references, so optimizers update in place); `copy=True` returns independent copies.
+- `load_params`, `load_buffers` write into the existing arrays in place, check shapes and, with `strict=True` (default), raise on missing or unexpected keys.
+- `zero_grads()` resets gradients in place, `zero_dy()` the accumulated output gradient, `clear()` drops the cached activations.
+
+## Identity
+
+| Attribute | Meaning | Example |
+|---|---|---|
+| `type` | class lineage `module.<family>.<name>`, set at class definition | `"module.layer.linear"` |
+| `root` | first segment of `type`, always `"module"` | `"module"` |
+| `family` | second segment of `type`, fixed by the base class | `"layer"` |
+| `id` | unique runtime counter for debugging, not stable across runs, never saved | `17` |
+| `name` | optional readable label: the key of an `Input` in the data, of a sink in the results | `"encoder"` |
+
+`type`, `root` and `family` describe the class, so every instance shares them; `id` and `name` describe one instance. In a model, modules are identified by their graph key, `type` plus a per-model index (`module.layer.linear.0`). `Module.from_type(key)` returns the registered class.
+
+## Initializers
+
+Initializers ([layer/initialization/](layer/initialization/)) create the starting values of layer parameters. They have their own registry, with two-segment types `initializer.<name>` (no families). Layers accept an initializer in three forms, all resolved by `Initializer.get`:
+
+```python
+Linear(8, 3, w_init=XavierNormal(gain=0.5))                                    # instance
+Linear(8, 3, w_init="initializer.xavier_normal")                               # type, default arguments
+Linear(8, 3, w_init={"type": "initializer.xavier_normal", "gain": 0.5})        # config, as saved by to_config()
+```
+
+| Type | Distribution |
+|---|---|
+| `initializer.constant`, `initializer.zeros` | fixed value |
+| `initializer.gaussian` | N(mean, std²) |
+| `initializer.uniform` | U[low, high) |
+| `initializer.variance_scaling` | std = gain / √fan, normal or uniform, with fan = fan_in, fan_out or their average |
+| `initializer.xavier_normal`, `initializer.xavier_uniform` | variance scaling, fan = average, gain 1 |
+| `initializer.kaiming_normal`, `initializer.kaiming_uniform` | variance scaling, fan = fan_in, gain √2 (ReLU) |
+| `initializer.orthogonal` | (semi-)orthogonal matrix scaled by gain |
+
+Fans follow the weight layouts: `(in, out)` for linear layers and `(out, in, *kernel)` for convolutions. To write an initializer, implement `sample(shape)` and `get_config()`; callers use `initialize(shape)`, which wraps `sample` and casts the result to `float32`. Randomness comes from the global NumPy generator.
+
+## Writing a module
+
+Subclass the base of the family and declare the type in the class signature, which also registers the class. Then implement:
+
+- `function(*x)`: forward math, one array per input in `prev` order.
+- `gradients(dy)`: backward math. Read the cached `self.x` (tuple of inputs), `self.y` (output) and, for layers and losses, `self.cache`. Accumulate (`+=`, never `=`) into `self.grads`, and return one gradient per input in `prev` order, or `None` for an input that needs none (a loss target). `dy` is `None` for losses.
+- `_n_inputs` (class attribute) if the module doesn't take exactly one input: `None` for any number, `0` for sources. `_is_sink = True` if it can't feed other modules.
+- `get_config()`: JSON-serializable constructor arguments, so that `cls(**config)` rebuilds the module (and `Model.load` can).
+
+A simplified version of [Linear](layer/linear.py):
+
+```python
+class Linear(Layer, type="module.layer.linear"):
+
+    def __init__(
+            self,
+            in_features: int,
+            out_features: int,
+            w_init: Initializer | str | dict = "initializer.kaiming_uniform",
+            name: str | None = None
+    ):
+        super().__init__(name)
+        self.in_features = in_features
+        self.out_features = out_features
+        self.w_init = Initializer.get(w_init)
+        self._add_param("w", self.w_init.initialize((in_features, out_features)), regularized=True)
+        self._add_param("b", np.zeros(out_features))
+
+    def function(self, x: np.ndarray) -> np.ndarray:
+        return x @ self.params["w"] + self.params["b"]
+
+    def gradients(self, dy: np.ndarray) -> np.ndarray:
+        (x,) = self.x
+        # Leading axes (batch, sequence, ...) are flattened into one
+        x_2d = x.reshape(-1, self.in_features)
+        dy_2d = dy.reshape(-1, self.out_features)
+        self.grads["w"] += x_2d.T @ dy_2d
+        self.grads["b"] += dy_2d.sum(axis=0)
+        return dy @ self.params["w"].T
+
+    def get_config(self) -> dict:
+        return {"in_features": self.in_features, "out_features": self.out_features, "w_init": self.w_init.to_config()}
+```
+
+Every new module gets unit tests, with its gradients checked against finite differences by `check_gradients` ([tests/gradcheck.py](../../../tests/gradcheck.py)). A module whose constructor has required arguments must be added to `MODULE_SPECS` in [tests/test_dtype.py](../../../tests/test_dtype.py), which checks that every registered module keeps `float32` through forward and backward.
