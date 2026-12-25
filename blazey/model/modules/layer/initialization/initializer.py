@@ -119,7 +119,7 @@ class Initializer(ABC):
     # ------------------------------------------------------------------ helpers
 
     @staticmethod
-    def _fans(shape: tuple[int, ...]) -> tuple[int, int]:
+    def fans(shape: tuple[int, ...]) -> tuple[int, int]:
         """Returns (fan_in, fan_out) following the shape conventions of the class docstring."""
         if len(shape) < 2:
             raise ValueError(f"fans need a shape with at least 2 dimensions, got {shape}")

@@ -139,7 +139,7 @@ class Splitter(ABC):
 
     # ------------------------------------------------------------------ helpers
 
-    def _n_test(self, n_samples: int) -> int:
+    def n_test(self, n_samples: int) -> int:
         """Number of test samples: a fraction of n_samples (float) or a count (int). Both parts are non-empty."""
         n_test = int(self.test_size) if isinstance(self.test_size, Integral) else round(self.test_size * n_samples)
         if not 1 <= n_test < n_samples:
@@ -148,7 +148,7 @@ class Splitter(ABC):
         return n_test
 
     @staticmethod
-    def _check_labels(labels: np.ndarray | None, n_samples: int) -> np.ndarray:
+    def check_labels(labels: np.ndarray | None, n_samples: int) -> np.ndarray:
         """Labels as a 1D array with one entry per sample (class ids or names, not one-hot)."""
         if labels is None:
             raise ValueError("this splitter needs labels")

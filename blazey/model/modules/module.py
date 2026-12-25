@@ -242,7 +242,7 @@ class Module(ABC):
 
     # ------------------------------------------------------------------ state
 
-    def _add_param(self, key: str, value: np.ndarray, regularized: bool = False):
+    def add_param(self, key: str, value: np.ndarray, regularized: bool = False):
         """
         Registers a trainable parameter (cast to DTYPE) and its zero-initialized gradient.
         regularized: whether the optimizer may apply weight decay to it (weights yes, biases and norms no).
@@ -252,7 +252,7 @@ class Module(ABC):
         if regularized:
             self.regularized.add(key)
 
-    def _add_buffer(self, key: str, value: np.ndarray):
+    def add_buffer(self, key: str, value: np.ndarray):
         """Registers a non-trainable state array (cast to DTYPE, e.g. running statistics), saved but never optimized."""
         self.buffers[key] = np.ascontiguousarray(value, dtype=DTYPE)
 

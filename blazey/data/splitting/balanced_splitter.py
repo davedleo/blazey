@@ -16,9 +16,9 @@ class BalancedSplitter(Splitter, type="splitter.balanced"):
         super().__init__(test_size, target)
 
     def indices(self, n_samples: int, labels: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
-        labels = self._check_labels(labels, n_samples)
+        labels = self.check_labels(labels, n_samples)
         labels_unique, counts = np.unique(labels, return_counts=True)
-        n_per_label = self._n_test(n_samples) // len(labels_unique)
+        n_per_label = self.n_test(n_samples) // len(labels_unique)
 
         if n_per_label < 1:
             raise ValueError(f"test_size {self.test_size} is too small for {len(labels_unique)} classes, "

@@ -135,7 +135,7 @@ train, val = StratifiedSplitter(test_size=0.15 / 0.85).split(rest)   # 70% / 15%
 
 **Dataset.** Subclass `Dataset` and override any of `load`, `preprocess` and `augment`, each taking and returning a batch dict. Keep them vectorized. If the constructor takes more than the arrays (e.g. a root folder), override `subset` too, since the default rebuilds the class from the arrays only.
 
-**Splitter.** Subclass `Splitter` with a type key `splitter.<name>` and implement `indices(n_samples, labels)`, returning the sorted `(train, test)` index arrays. The helpers `_n_test(n_samples)` (test count from `test_size`) and `_check_labels(labels, n_samples)` cover the shared validation. Pass `target` to `super().__init__` when the splitter needs labels, and extend `get_config` if it adds arguments.
+**Splitter.** Subclass `Splitter` with a type key `splitter.<name>` and implement `indices(n_samples, labels)`, returning the sorted `(train, test)` index arrays. The helpers `n_test(n_samples)` (test count from `test_size`) and `check_labels(labels, n_samples)` cover the shared validation. Pass `target` to `super().__init__` when the splitter needs labels, and extend `get_config` if it adds arguments.
 
 ```python
 class LastSplitter(Splitter, type="splitter.last"):
@@ -145,6 +145,6 @@ class LastSplitter(Splitter, type="splitter.last"):
         super().__init__(test_size)
 
     def indices(self, n_samples, labels=None):
-        n_test = self._n_test(n_samples)
+        n_test = self.n_test(n_samples)
         return np.arange(n_samples - n_test), np.arange(n_samples - n_test, n_samples)
 ```

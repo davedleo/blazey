@@ -19,7 +19,7 @@ class Output(Flow, type="module.flow.output"):
     _is_sink: bool = True
 
     def function(self, x: np.ndarray) -> np.ndarray:
-        return self._read_only(x)
+        return self.read_only(x)
 
     def gradients(self, dy: None) -> None:
         return None

@@ -23,7 +23,7 @@ optimizer.params[0]
 # {"key": "module.layer.linear.0.w", "param": <array>, "grad": <array>, "regularized": True}
 ```
 
-Updates write into `param` in place, so the modules see the new values with no re-linking. `regularized` comes from the module (`_add_param(..., regularized=True)`): weights yes, biases and normalization parameters no. The base also holds `steps` (the number of steps taken) and `state` (whatever the optimizer keeps between steps).
+Updates write into `param` in place, so the modules see the new values with no re-linking. `regularized` comes from the module (`add_param(..., regularized=True)`): weights yes, biases and normalization parameters no. The base also holds `steps` (the number of steps taken) and `state` (whatever the optimizer keeps between steps).
 
 ## Gradient optimizers
 
@@ -168,7 +168,7 @@ Resuming from `get_state` continues bit-identically, for SGD and Adam buffers al
 
 Subclass the family base with a type key `optimizer.<family>.<name>`:
 
-- **Gradient:** implement `update(param, state)`. Typically `d = self.direction(param)` (a new array, safe to modify in place), transform `d` with the buffers in `state` (created on the first step), then `param["param"] -= self.lr * d`.
+- **Gradient:** implement `update(param, state)`. Typically `d = self.direction(param)` (a new array, safe to modify in place), transform `d` with the buffers in `state` (created on the first step), then `param["param"] -= self.lr * d`. An optimizer that applies the penalty its own way checks `self.is_regularized(param)` first.
 - **Gradient-free:** implement `search(evaluate)`. Try candidates with `set_vector` + `evaluate()`, keep everything you need between steps in `self.state`, leave the best parameters in the modules and return their loss.
 - Implement `get_config()`, extending the parent's (`{**super().get_config(), ...}`).
 

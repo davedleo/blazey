@@ -30,11 +30,11 @@ class Linear(Layer, type="module.layer.linear"):
         self.use_bias = use_bias
 
         self.w_init = Initializer.get(w_init)
-        self._add_param("w", self.w_init.initialize((in_features, out_features)), regularized=True)
+        self.add_param("w", self.w_init.initialize((in_features, out_features)), regularized=True)
 
         if self.use_bias:
             self.b_init = Initializer.get(b_init)
-            self._add_param("b", self.b_init.initialize((out_features,)))
+            self.add_param("b", self.b_init.initialize((out_features,)))
 
     def function(self, x: np.ndarray) -> np.ndarray:
         if x.shape[-1] != self.in_features:

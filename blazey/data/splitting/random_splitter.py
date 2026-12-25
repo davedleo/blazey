@@ -13,7 +13,7 @@ class RandomSplitter(Splitter, type="splitter.random"):
         super().__init__(test_size)
 
     def indices(self, n_samples: int, labels: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
-        n_test = self._n_test(n_samples)
+        n_test = self.n_test(n_samples)
         order = np.random.permutation(n_samples)
 
         train = np.sort(order[n_test:])

@@ -37,7 +37,7 @@ class VarianceScaling(Initializer, type="initializer.variance_scaling"):
         self.distribution = distribution
 
     def sample(self, shape: tuple[int, ...]) -> np.ndarray:
-        fan_in, fan_out = self._fans(shape)
+        fan_in, fan_out = self.fans(shape)
         if self.mode == "in":
             fan = fan_in
         elif self.mode == "out":

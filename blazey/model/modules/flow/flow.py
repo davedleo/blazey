@@ -14,7 +14,7 @@ class Flow(Module):
     _n_inputs: int | None = None
 
     @staticmethod
-    def _read_only(x: np.ndarray) -> np.ndarray:
+    def read_only(x: np.ndarray) -> np.ndarray:
         """O(1) read-only view of x: same memory, writes through the view raise, x itself stays writable."""
         y = x.view()
         y.flags.writeable = False

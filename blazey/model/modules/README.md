@@ -90,8 +90,8 @@ A module that received no gradient (not on a path to a loss) is skipped, except 
 
 ## Parameters, buffers and state
 
-- `_add_param(key, value, regularized=False)` registers a trainable array: cast to `float32`, contiguous, with a zero gradient of the same shape. `regularized=True` lets the optimizer's regularizer act on it: weights yes, biases and normalization parameters no.
-- `_add_buffer(key, value)` registers non-trainable state, cast to `float32` (e.g. running statistics).
+- `add_param(key, value, regularized=False)` registers a trainable array: cast to `float32`, contiguous, with a zero gradient of the same shape. `regularized=True` lets the optimizer's regularizer act on it: weights yes, biases and normalization parameters no.
+- `add_buffer(key, value)` registers non-trainable state, cast to `float32` (e.g. running statistics).
 - `get_params`, `get_buffers`, `get_grads` return the dict itself (references, so optimizers update in place); `copy=True` returns independent copies.
 - `load_params`, `load_buffers` write into the existing arrays in place, check shapes and, with `strict=True` (default), raise on missing or unexpected keys.
 - `zero_grads()` resets gradients in place, `zero_dy()` the accumulated output gradient, `clear()` drops the cached activations.
@@ -155,8 +155,8 @@ class Linear(Layer, type="module.layer.linear"):
         self.in_features = in_features
         self.out_features = out_features
         self.w_init = Initializer.get(w_init)
-        self._add_param("w", self.w_init.initialize((in_features, out_features)), regularized=True)
-        self._add_param("b", np.zeros(out_features))
+        self.add_param("w", self.w_init.initialize((in_features, out_features)), regularized=True)
+        self.add_param("b", np.zeros(out_features))
 
     def function(self, x: np.ndarray) -> np.ndarray:
         return x @ self.params["w"] + self.params["b"]

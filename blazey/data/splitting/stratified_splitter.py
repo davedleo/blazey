@@ -14,8 +14,8 @@ class StratifiedSplitter(Splitter, type="splitter.stratified"):
         super().__init__(test_size, target)
 
     def indices(self, n_samples: int, labels: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
-        labels = self._check_labels(labels, n_samples)
-        test_fraction = self._n_test(n_samples) / n_samples
+        labels = self.check_labels(labels, n_samples)
+        test_fraction = self.n_test(n_samples) / n_samples
 
         train, test = list(), list()
         for label in np.unique(labels):

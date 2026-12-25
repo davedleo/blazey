@@ -37,10 +37,10 @@ class BatchNormalization(Layer, type="module.layer.batch_normalization"):
         self.mu = mu
         self.eps = eps
 
-        self._add_param("w", np.ones(num_features))
-        self._add_param("b", np.zeros(num_features))
-        self._add_buffer("running_mean", np.zeros(num_features))
-        self._add_buffer("running_var", np.ones(num_features))
+        self.add_param("w", np.ones(num_features))
+        self.add_param("b", np.zeros(num_features))
+        self.add_buffer("running_mean", np.zeros(num_features))
+        self.add_buffer("running_var", np.ones(num_features))
 
     # ------------------------------------------------------------------ helpers
 

@@ -23,8 +23,8 @@ class Linear(Module, type="module.layer.linear_test"):
     def __init__(self, n_in: int, n_out: int, seed: int = 0, name: str | None = None):
         super().__init__(name)
         rng = np.random.default_rng(seed)
-        self._add_param("W", rng.normal(size=(n_in, n_out)))
-        self._add_param("b", rng.normal(size=(n_out,)))
+        self.add_param("W", rng.normal(size=(n_in, n_out)))
+        self.add_param("b", rng.normal(size=(n_out,)))
 
     def function(self, x: np.ndarray) -> np.ndarray:
         return x @ self.params["W"] + self.params["b"]
@@ -438,8 +438,8 @@ def test_add_param_casts_and_allocates_grads():
 def test_add_param_regularized_flag():
     m = Identity()
     assert m.regularized == set()
-    m._add_param("w", np.ones(3), regularized=True)
-    m._add_param("b", np.zeros(3))  # default: not regularized
+    m.add_param("w", np.ones(3), regularized=True)
+    m.add_param("b", np.zeros(3))  # default: not regularized
     assert m.regularized == {"w"}
 
 
@@ -452,7 +452,7 @@ def test_getters_return_references_by_default():
 
 def test_getters_copy():
     m = Linear(3, 2)
-    m._add_buffer("running", np.ones(2))
+    m.add_buffer("running", np.ones(2))
     for getter, state in ((m.get_params, m.params), (m.get_grads, m.grads), (m.get_buffers, m.buffers)):
         copied = getter(copy=True)
         assert copied is not state
@@ -513,7 +513,7 @@ def test_load_params_shape_mismatch_raises():
 
 def test_load_buffers():
     m = Identity()
-    m._add_buffer("running", np.zeros(4))
+    m.add_buffer("running", np.zeros(4))
     ref = m.buffers["running"]
     m.load_buffers({"running": np.arange(4)})
     assert m.buffers["running"] is ref

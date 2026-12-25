@@ -17,7 +17,7 @@ class Input(Flow, type="module.flow.input"):
     _n_inputs: int | None = 0
 
     def function(self, x: np.ndarray) -> np.ndarray:
-        return self._read_only(x)
+        return self.read_only(x)
 
     def gradients(self, dy: np.ndarray) -> np.ndarray:
         return dy

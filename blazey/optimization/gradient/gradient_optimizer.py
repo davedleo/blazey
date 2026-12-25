@@ -53,7 +53,7 @@ class GradientOptimizer(Optimizer):
         """Updates every param in place from its accumulated gradient."""
         self.steps += 1
         for param in self.params:
-            if self.decouple_regularization and self._regularize(param):
+            if self.decouple_regularization and self.is_regularized(param):
                 param["param"] -= self.lr * self.regularizer.gradient(param["param"])
             self.update(param, self.state[param["key"]])
 
@@ -65,7 +65,7 @@ class GradientOptimizer(Optimizer):
     def direction(self, param: dict[str, Any]) -> np.ndarray:
         """New array: the param gradient, plus the regularizer gradient when coupled."""
         d = param["grad"].copy()
-        if not self.decouple_regularization and self._regularize(param):
+        if not self.decouple_regularization and self.is_regularized(param):
             d += self.regularizer.gradient(param["param"])
         return d
 
@@ -74,7 +74,8 @@ class GradientOptimizer(Optimizer):
         for param in self.params:
             param["grad"].fill(0)
 
-    def _regularize(self, param: dict[str, Any]) -> bool:
+    def is_regularized(self, param: dict[str, Any]) -> bool:
+        """Whether the regularizer applies to param: a regularizer is set and the module flags param as regularized."""
         return self.regularizer is not None and param["regularized"]
 
     # ------------------------------------------------------------------ config

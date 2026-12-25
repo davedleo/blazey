@@ -104,7 +104,7 @@ def test_call_returns_requested_shape(init):
     ],
 )
 def test_fans(shape, fans):
-    assert Initializer._fans(shape) == fans
+    assert Initializer.fans(shape) == fans
 
 
 def test_fans_need_two_dimensions():
