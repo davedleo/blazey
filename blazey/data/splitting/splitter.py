@@ -20,7 +20,7 @@ class Splitter(ABC):
             cls._type = type
             Splitter._registry[type] = cls
 
-    def __init__(self, test_size: float | int = 0.2, target: str | None = None):
+    def __init__(self, test_size: float | int, target: str | None = None):
         self.test_size = test_size
         self.target = target  # name of the labels array, only for the splitters that need labels
 

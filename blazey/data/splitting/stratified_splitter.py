@@ -8,7 +8,7 @@ class StratifiedSplitter(Splitter, type="splitter.stratified"):
     def __init__(self, test_size: float | int = 0.2, target: str = "y"): 
         super().__init__(test_size, target)
 
-    def indices(self, n_samples: int, labels: np.ndarray | None = None): 
+    def indices(self, n_samples: int, labels: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]: 
         test_fraction = self._n_test(n_samples) / n_samples 
 
         train, test = list(), list()
