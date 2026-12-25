@@ -8,14 +8,14 @@ Blazey: efficient deep learning with NumPy.
     bz.registry.parse_type
 """
 
+from ._version import __version__
 from . import registry
 from .dtype import DTYPE
 from . import model
 from . import optimization
 from . import data
+from . import visualization
 
-
-__version__ = "0.1.0"
 
 __all__ = [
     "DTYPE",
@@ -23,4 +23,5 @@ __all__ = [
     "model",
     "optimization",
     "data",
+    "visualization",
 ]

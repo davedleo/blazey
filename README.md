@@ -27,7 +27,8 @@ Development is a loop between me and my coding agent, with me keeping ownership 
 
 ```bash
 pip install -e .          # editable: changes to the source are picked up without reinstalling
-pip install -e ".[dev]"   # also installs pytest
+pip install -e ".[plot]"  # matplotlib, for model.plot (the HTML and DOT views need nothing)
+pip install -e ".[dev]"   # also installs pytest and matplotlib
 ```
 
 ```python
@@ -227,6 +228,27 @@ model.forward({"x": X})                     # inference: {"probs": ...}, the los
 - **Results** are keyed by the sink's `name`, or by its graph key when it has none. Names must be unique.
 - **`backward()`** backpropagates the losses of the last training forward: it resets every `dy` (`Module.zero_dy`), then runs the schedule in reverse. It raises after an eval forward or a forward that computed no loss.
 - **Gradients accumulate** across backward calls (micro-batches): `zero_grads()` resets them, usually after the optimizer step.
+
+### Save and load
+
+```python
+model.save("checkpoints/net")         # folder: graph.json + arrays.npz
+model = Model.load("checkpoints/net") # same graph keys, configs, names, params and buffers
+```
+
+`graph.json` holds the format and blazey versions, the model name, the input keys and, per module, its type, name, config and the keys of its `prev` and `next` (in order). `arrays.npz` holds the params and buffers as `<graph key>/params/<name>` and `<graph key>/buffers/<name>`. Loading rebuilds every module from the registry, restores the edges exactly as saved (the order of `prev` is the argument order, the order of `next` decides the keys), checks that the keys came back identical, then loads the arrays, refusing missing or unexpected ones. Outputs of the reloaded model are bit-identical. Custom modules must be imported (registered) before loading. A save holds the model only: optimizer and dataset states have their own `get_state`.
+
+### Inspect and visualize
+
+```python
+sample = {"x": X[:32]}                         # optional: one eval forward traces the shape of every edge
+print(model.summary(sample))                   # text table: modules, types, output shapes, parameters, totals
+model.plot(sample)                             # matplotlib figure (pip install blazey[plot])
+model.plot(sample, backend="html", path="model.html")  # interactive page, inline in Jupyter
+model.plot(sample, backend="dot", path="model.dot")    # Graphviz source: dot -Tsvg model.dot
+```
+
+Every view reads the same description of the graph ([blazey/visualization](blazey/visualization)): one column per depth, modules colored by family with their parameter shapes, the argument index on multi-input modules, and the training-only branch (target → loss) dashed. The HTML view needs no dependency and no network: pan and zoom, hover a module to highlight its neighbours and see its key, config, parameters and output shape, and toggle the training branch and the shapes. Tracing runs in eval mode (running statistics untouched) and restores the model's mode.
 
 ## Tests
 

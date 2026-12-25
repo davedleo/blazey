@@ -1,3 +1,6 @@
+from pathlib import Path
+from typing import Any
+
 import numpy as np
 
 from .graph import Graph
@@ -23,6 +26,11 @@ class Model:
 
     Results are keyed by the sink's name, or by its graph key when it has none.
     Parameter gradients accumulate across backward calls (micro-batches): reset them with zero_grads.
+
+    Persistence and inspection:
+        model.save(path) / Model.load(path)     graph as JSON + arrays as .npz, in a folder (see serialization)
+        model.summary(sample)                   text table of the modules
+        model.plot(sample, backend=...)         matplotlib figure, interactive HTML or Graphviz DOT
     """
 
     def __init__(
@@ -119,3 +127,59 @@ class Model:
         """Resets every parameter gradient in place (after the optimizer step)."""
         for module in self.modules.values():
             module.zero_grads()
+
+    # ------------------------------------------------------------------ persistence
+
+    def save(self, path: str | Path) -> Path:
+        """Writes the graph (graph.json) and the params and buffers (arrays.npz) to the folder path."""
+        from .serialization import save_model
+        return save_model(self, path)
+
+    @classmethod
+    def load(cls, path: str | Path) -> "Model":
+        """Rebuilds a model written by save: same graph keys, configs, names, params and buffers."""
+        from .serialization import load_model
+        return load_model(path)
+
+    # ------------------------------------------------------------------ inspection
+
+    def summary(self, sample: dict[str, np.ndarray] | None = None) -> str:
+        """
+        Text table of the modules (type, output shape, parameters, inputs) and totals. With a sample
+        ({input name: array}), one eval forward traces the output shapes.
+        """
+        from blazey.visualization import summary
+        return summary(self, sample)
+
+    def plot(
+            self,
+            sample: dict[str, np.ndarray] | None = None,
+            backend: str = "matplotlib",
+            path: str | Path | None = None,
+            **kwargs: Any
+    ) -> Any:
+        """
+        Draws the graph. With a sample ({input name: array}), edges show the traced shapes.
+            - "matplotlib": returns a Figure (needs matplotlib), saved to path if given (format from the suffix)
+            - "html": interactive self-contained page, returns an HTMLView (inline in Jupyter), saved to path if given
+            - "dot": returns the Graphviz DOT source, saved to path if given
+        kwargs go to the renderer (e.g. ax or figsize for matplotlib).
+        """
+        from blazey import visualization
+
+        if backend == "matplotlib":
+            fig = visualization.plot(self, sample, **kwargs)
+            if path is not None:
+                fig.savefig(path, bbox_inches="tight")
+            return fig
+        if backend == "html":
+            view = visualization.to_html(self, sample, **kwargs)
+            if path is not None:
+                view.save(path)
+            return view
+        if backend == "dot":
+            source = visualization.to_dot(self, sample, **kwargs)
+            if path is not None:
+                Path(path).write_text(source)
+            return source
+        raise ValueError(f"unknown backend '{backend}', expected 'matplotlib', 'html' or 'dot'")

@@ -14,7 +14,8 @@ authors = [{ name = "davedleo" }]
 dependencies = ["numpy>=2.0"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+plot = ["matplotlib"]
+dev = ["pytest", "matplotlib"]
 
 [tool.setuptools.packages.find]
 include = ["blazey*"]
