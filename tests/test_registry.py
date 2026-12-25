@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from blazey.model.modules.module import Module
-from blazey.registry import HIERARCHY, INITIALIZER, MODULE, OPTIMIZER, REGULARIZER, parse_type
+from blazey.registry import HIERARCHY, INITIALIZER, MODULE, OPTIMIZER, REGULARIZER, SPLITTER, parse_type
 
 
 def test_roots_and_families_are_unique():
@@ -19,6 +19,7 @@ def test_roots_and_families_are_unique():
         ("optimizer.gradient.adam", OPTIMIZER, ("optimizer", "gradient", "adam")),
         ("optimizer.gradient_free.particle_swarm", OPTIMIZER, ("optimizer", "gradient_free", "particle_swarm")),
         ("regularizer.l2", REGULARIZER, ("regularizer", "regularizer", "l2")),
+        ("splitter.stratified", SPLITTER, ("splitter", "splitter", "stratified")),
     ],
 )
 def test_parse_type(key, root, expected):
