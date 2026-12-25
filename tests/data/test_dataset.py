@@ -207,3 +207,80 @@ def test_prepare_batches_keeps_the_epoch(dataset):
     list(dataset)
     dataset.prepare_batches(5)
     assert (dataset.epoch, dataset.batch) == (1, 0)
+
+
+# ---------------------------------------------------------------------- mode
+
+
+class Noisy(Dataset):
+    """preprocess in both modes (+1), augment in training only (+100)."""
+
+    def preprocess(self, batch):
+        batch["X"] += 1
+        return batch
+
+    def augment(self, batch):
+        batch["X"] += 100
+        return batch
+
+
+def test_mode():
+    dataset = Noisy(X=np.zeros((4, 2)))
+    assert not dataset.is_training  # eval by default
+    np.testing.assert_array_equal(dataset.get_batch(0)["X"], np.ones((4, 2)))
+
+    dataset.train()
+    assert dataset.is_training
+    np.testing.assert_array_equal(dataset.get_batch(0)["X"], np.full((4, 2), 101))
+
+    dataset.eval()
+    np.testing.assert_array_equal(dataset.get_batch(0)["X"], np.ones((4, 2)))
+    np.testing.assert_array_equal(dataset.data["X"], np.zeros((4, 2)))  # stored data never touched
+
+
+def test_mode_does_not_change_batching(dataset):
+    dataset.prepare_batches(4)
+    dataset.train()
+    assert [samples(b) for b in dataset] == [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]]  # still in order
+
+
+# ---------------------------------------------------------------------- subsets
+
+
+def test_subset(dataset):
+    subset = dataset.subset(np.array([7, 2, 5]))
+    assert len(subset) == 3
+    assert samples(subset.get_batch(0)) == [7, 2, 5]
+    np.testing.assert_array_equal(subset.data["X"][:, 0], subset.data["y"])  # arrays stay aligned
+
+
+def test_subset_keeps_class_settings_and_mode():
+    dataset = Noisy(X=np.zeros((10, 2)))
+    dataset.prepare_batches(3, shuffle=True, drop_last=True)
+    dataset.train()
+    subset = dataset.subset(np.arange(7))
+
+    assert type(subset) is Noisy  # hooks kept
+    assert (subset.batch_size, subset.shuffle, subset.drop_last) == (3, True, True)
+    assert subset.is_training
+    assert subset.n_batches == 2
+    np.testing.assert_array_equal(subset.get_batch(0)["X"], np.full((3, 2), 101))
+
+
+def test_subset_has_a_fresh_state(dataset):
+    dataset.prepare_batches(3, shuffle=True)
+    list(dataset)
+    next(iter(dataset))
+    subset = dataset.subset(np.arange(6))
+    assert (subset.epoch, subset.batch) == (0, 0)
+    np.testing.assert_array_equal(subset.order, np.arange(6))
+
+
+def test_subset_is_independent(dataset):
+    subset = dataset.subset(np.arange(5))
+    subset.data["X"] += 100
+    subset.train()
+    subset.prepare_batches(2)
+    assert dataset.data["X"].max() == 9
+    assert not dataset.is_training
+    assert dataset.batch_size == 10

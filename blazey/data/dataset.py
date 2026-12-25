@@ -18,11 +18,21 @@ class Dataset:
         prepare_batches(batch_size, shuffle, drop_last) sets how the data is served (default: one batch with
         every sample, in order). Iterating the dataset yields the batches of one epoch:
             for batch in dataset:   # {"X": X[indices], "y": y[indices]}
-        Each batch goes through the two optional hooks, which subclasses override (identity by default):
+        Each batch goes through the optional hooks, which subclasses override (identity by default):
+            gather -> load -> preprocess -> augment (training mode only) -> cast floats to DTYPE
             - load(batch): e.g. file paths -> images, only for the samples of this batch
-            - preprocess(batch): vectorized transforms on the whole batch (normalization, augmentation, ...)
+            - preprocess(batch): vectorized transforms needed in both modes (normalization, one-hot, ...)
+            - augment(batch): vectorized transforms for training only (random flips, crops, noise, ...)
         Batches are new arrays (gathered), so the hooks can modify them in place.
-        Floating arrays returned by the hooks are cast to DTYPE.
+
+    Mode:
+        eval by default (as Module), train() / eval() switch it. It only decides whether augment runs
+        (is_training is also readable from any hook); shuffling is set separately by prepare_batches.
+
+    Subsets:
+        subset(indices) returns a new dataset of the same class with the selected samples (gathered once,
+        independent of the source), the same batch settings and mode, and a fresh state. Used by the
+        splitters. Subclasses whose constructor takes more than the arrays override it.
 
     State:
         - epoch: completed epochs
@@ -44,6 +54,7 @@ class Dataset:
             raise ValueError(f"all arrays need the same number of samples (first axis), got {n_samples}")
         self.n_samples: int = next(iter(n_samples.values()))
 
+        self._is_training: bool = False
         self.reset()
         self.prepare_batches(max(self.n_samples, 1))
 
@@ -55,6 +66,21 @@ class Dataset:
         shapes = ", ".join(f"{k}={v.shape}" for k, v in self.data.items())
         return f"{self.__class__.__name__}({shapes}, batch_size={self.batch_size}, n_batches={self.n_batches})"
 
+    # ------------------------------------------------------------------ mode
+
+    @property
+    def is_training(self) -> bool:
+        """Whether augment runs on the batches."""
+        return self._is_training
+
+    def train(self):
+        """Training mode: augment runs on every batch."""
+        self._is_training = True
+
+    def eval(self):
+        """Evaluation mode (default): augment is skipped."""
+        self._is_training = False
+
     # ------------------------------------------------------------------ hooks (optional)
 
     def load(self, batch: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
@@ -62,7 +88,11 @@ class Dataset:
         return batch
 
     def preprocess(self, batch: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
-        """Vectorized transforms of the loaded batch. Identity by default."""
+        """Vectorized transforms of the loaded batch, in both modes. Identity by default."""
+        return batch
+
+    def augment(self, batch: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+        """Vectorized transforms of the preprocessed batch, in training mode only. Identity by default."""
         return batch
 
     # ------------------------------------------------------------------ batches
@@ -92,13 +122,15 @@ class Dataset:
         return -(-self.n_samples // self.batch_size)  # ceil division
 
     def get_batch(self, i: int) -> dict[str, np.ndarray]:
-        """Batch i of the current order, loaded and preprocessed. Doesn't change the state."""
+        """Batch i of the current order, through the hooks. Doesn't change the state."""
         if not 0 <= i < self.n_batches:
             raise IndexError(f"batch {i} out of range, the dataset has {self.n_batches} batches")
 
         indices = self.order[i * self.batch_size:(i + 1) * self.batch_size]
         batch = {k: v[indices] for k, v in self.data.items()}
         batch = self.preprocess(self.load(batch))
+        if self._is_training:
+            batch = self.augment(batch)
         return {k: self._cast(v) for k, v in batch.items()}
 
     def __iter__(self) -> Iterator[dict[str, np.ndarray]]:
@@ -111,6 +143,15 @@ class Dataset:
             yield batch
         self.batch = 0
         self.epoch += 1
+
+    # ------------------------------------------------------------------ subsets
+
+    def subset(self, indices: np.ndarray) -> "Dataset":
+        """New dataset with the samples at indices: same class, batch settings and mode, fresh state."""
+        subset = type(self)(**{k: v[indices] for k, v in self.data.items()})
+        subset.prepare_batches(self.batch_size, self.shuffle, self.drop_last)
+        subset._is_training = self._is_training
+        return subset
 
     # ------------------------------------------------------------------ state
 
