@@ -16,6 +16,7 @@ from blazey.model.modules.layer.initialization import Initializer
 MODULE_SPECS = {
     "module.layer.linear": (lambda cls: cls(5, 3), (4, 5)),
     "module.layer.batch_normalization": (lambda cls: cls(5), (4, 5)),
+    "module.flow.reshape": (lambda cls: cls((5, 1)), (4, 5)),
 }
 DEFAULT_SPEC = (lambda cls: cls(), (4, 5))
 
