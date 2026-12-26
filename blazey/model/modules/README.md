@@ -30,7 +30,20 @@ Layers hold trainable parameters. `Layer` adds `self.cache` for the intermediate
 
 ### Activations
 
-Element-wise or per-axis functions without parameters: `ReLU`, `LeakyReLU(alpha)`, `Sigmoid`, `Tanh`, `Softmax(axis=-1)`. Softmax normalizes along `axis` (the last one by default, the classes); losses fuse it, so it belongs to the inference branch only.
+Functions of one input, element-wise or per axis, usually without parameters. The family holds both the classic activations and the math functions: `Tanh` is a math function too.
+
+- **Activations:** `ReLU`, `LeakyReLU(alpha)`, `Sigmoid`, `Tanh`, `Softmax(axis=-1)`. Softmax normalizes along `axis` (the last one by default, the classes); losses fuse it, so it belongs to the inference branch only.
+- **Math:** `Exp`, `Log(eps)`, `Abs`, `Reciprocal(eps)`, `Power(p, eps)`. `Power` covers square (`p = 2`) and square root (`p = 0.5`). Combined with the flows they cover the rest of the algebra: divide is `Reciprocal` then `Multiply`.
+
+Functions undefined or singular at 0 take an `eps` that keeps forward and backward finite there, `1e-7` by default (`eps=0` gives the plain function):
+
+| Function | Computes | At `x = 0` |
+|---|---|---|
+| `Log` | `ln(x + eps)`, for `x >= 0` | `ln(eps)`, derivative `1 / eps` |
+| `Reciprocal` | `1 / (x + eps * sign(x))`, sign kept | `±1 / eps`, so `\|y\| <= 1 / eps` everywhere |
+| `Power` | `(x + eps * sign(x))^p`, for `x >= 0` if `p` isn't an integer | finite; `eps` defaults to `1e-7` only when `p < 1` (singular at 0), else 0 |
+
+`Exp` overflows to `inf` for `x > 88` in float32. `Power` uses Python's `**`, which takes NumPy's fast paths for `p = 2` and `0.5` (about 10x faster than other exponents), and its backward avoids a second power when it can (`y / base` when `eps > 0`, `base` itself when `p = 2`). `Reciprocal` stays separate because `** -1` has no fast path: it is about 5x faster than `Power(-1)`.
 
 ### Flows
 
@@ -146,7 +159,7 @@ Fans follow the weight layouts: `(in, out)` for linear layers and `(out, in, *ke
 Subclass the base of the family and declare the type in the class signature, which also registers the class. Then implement:
 
 - `function(*x)`: forward math, one array per input in `prev` order.
-- `gradients(dy)`: backward math. Read the cached `self.x` (tuple of inputs), `self.y` (output) and, for layers and losses, `self.cache`. Accumulate (`+=`, never `=`) into `self.grads`, and return one gradient per input in `prev` order, or `None` for an input that needs none (a loss target). `dy` is `None` for losses.
+- `gradients(dy)`: backward math. Read the cached `self.x` (tuple of inputs), `self.y` (output) and, for layers and losses, `self.cache`. Accumulate (`+=`, never `=`) into `self.grads`, and return one gradient per input in `prev` order, or `None` for an input that needs none (a loss target). `dy` is `None` for losses. **Never modify `dy` in place**: `Concatenate` passes views of the same `dy` to several modules, so a write would corrupt their gradients (write into a new array, e.g. `g = dy * ...`, then work on `g`).
 - `_n_inputs` (class attribute) if the module doesn't take exactly one input: `None` for any number, `0` for sources. `_is_sink = True` if it can't feed other modules.
 - `get_config()`: JSON-serializable constructor arguments, so that `cls(**config)` rebuilds the module (and `Model.load` can).
 

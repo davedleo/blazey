@@ -154,6 +154,17 @@ def test_gradients_keep_float32(rng, key):
     assert act.gradients(np.ones_like(x)).dtype == np.float32
 
 
+def test_gradients_dont_modify_dy(rng, key):
+    # Add and Concatenate hand the same dy to several modules: no module may write into it
+    act = FACTORIES[key]()
+    act.train()
+    y = act.forward(rng.normal(size=(4, 5)))
+    dy = rng.normal(size=y.shape)
+    before = dy.copy()
+    act.gradients(dy)
+    np.testing.assert_array_equal(dy, before)
+
+
 @pytest.mark.parametrize("act, expected", [(ReLU(), 0.0), (LeakyReLU(0.1), 0.1)])
 def test_derivative_at_zero_is_negative_side(act, expected):
     act.train()

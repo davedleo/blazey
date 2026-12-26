@@ -107,6 +107,8 @@ class Module(Registrable, ABC, root=MODULE):
         Backward math. Reads self.x / self.y, accumulates (+=) into self.grads and
         returns the gradient w.r.t. each input, in the same order as prev.
         dy is None for losses (they are the source of backpropagation).
+        dy must never be modified in place: flows like Concatenate pass the same dy (or views of it) to
+        several modules, so a write would corrupt the others' gradients.
         """
         pass
 

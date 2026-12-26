@@ -19,7 +19,10 @@ MODULE_SPECS = {
     "module.flow.reshape": (lambda cls: cls((5, 1)), (4, 5)),
     "module.flow.permute": (lambda cls: cls((0, 2, 1)), (4, 5, 3)),
     "module.flow.slice": (lambda cls: cls(1, 3), (4, 5)),
+    "module.activation.power": (lambda cls: cls(1.5), (4, 5)),
 }
+# Modules defined for x >= 0 only, fed |x|
+NON_NEGATIVE = {"module.activation.log", "module.activation.power"}
 DEFAULT_SPEC = (lambda cls: cls(), (4, 5))
 
 # Only the library's classes (test files register helper classes too)
@@ -54,6 +57,8 @@ def test_module_keeps_dtype_through_forward_and_backward(key):
     module, shape = _build(key)
     module.train()
     x = np.random.default_rng(0).normal(size=shape).astype(DTYPE)
+    if key in NON_NEGATIVE:
+        x = np.abs(x)
     # One array per declared input (losses take y_true and y_pred), sources and variadic flows get one
     inputs = [x] * (module._n_inputs or 1)
     if key == "module.loss.cross_entropy":  # targets must be distributions
