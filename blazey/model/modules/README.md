@@ -106,7 +106,7 @@ A module that received no gradient (not on a path to a loss) is skipped, except 
 | `id` | unique runtime counter for debugging, not stable across runs, never saved | `17` |
 | `name` | optional readable label: the key of an `Input` in the data, of a sink in the results | `"encoder"` |
 
-`type`, `root` and `family` describe the class, so every instance shares them; `id` and `name` describe one instance. In a model, modules are identified by their graph key, `type` plus a per-model index (`module.layer.linear.0`). `Module.from_type(key)` returns the registered class.
+`type`, `root` and `family` describe the class, so every instance shares them; `id` and `name` describe one instance. In a model, modules are identified by their graph key, `type` plus a per-model index (`module.layer.linear.0`). `Module.from_type(key)` returns the registered class, and `Module.get(spec)` builds an instance from a type key or a `to_config()` dict.
 
 ## Initializers
 

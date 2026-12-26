@@ -158,8 +158,8 @@ position = position + velocity
 state = optimizer.get_state()        # deep copy: {"steps": 12, "state": {...}}
 optimizer.load_state(state)          # restores it (copied, the source stays untouched)
 
-config = optimizer.get_config()      # JSON-serializable constructor arguments, modules excluded
-rebuilt = Optimizer.from_type(optimizer.type)(model.modules, **config)
+config = optimizer.to_config()       # {"type": ..., **constructor arguments}, modules excluded
+rebuilt = Optimizer.get(config, model.modules)
 ```
 
 Resuming from `get_state` continues bit-identically, for SGD and Adam buffers alike. ParticleSwarm draws from the global NumPy generator, so an exact resume also restores `np.random.get_state()`.

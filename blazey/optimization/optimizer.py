@@ -4,10 +4,10 @@ from typing import Any
 import numpy as np
 
 from blazey.model.modules import Module
-from blazey.registry import OPTIMIZER, OPTIMIZER_FAMILIES, parse_type
+from blazey.registry import OPTIMIZER, Registrable
 
 
-class Optimizer(ABC):
+class Optimizer(Registrable, ABC, root=OPTIMIZER):
     """
     Base class of the optimizers: they update the parameters of a set of modules in place.
 
@@ -32,29 +32,6 @@ class Optimizer(ABC):
     Subclasses are declared as `class Adam(GradientOptimizer, type="optimizer.gradient.adam")`.
     """
 
-    _registry: dict[str, type["Optimizer"]] = dict()
-
-    _type: str = OPTIMIZER
-    _root: str = OPTIMIZER
-    _family: str = OPTIMIZER
-
-    def __init_subclass__(cls, type: str | None = None, **kwargs):
-        super().__init_subclass__(**kwargs)
-        # A base class may fix the family of its subclasses (e.g. GradientOptimizer sets _family = "gradient")
-        if cls._family != OPTIMIZER and cls._family not in OPTIMIZER_FAMILIES:
-            raise ValueError(f"{cls.__name__}._family must be one of {list(OPTIMIZER_FAMILIES)}, got '{cls._family}'")
-
-        if type is not None:
-            _, family, _ = parse_type(type, OPTIMIZER)
-            if cls._family != OPTIMIZER and family != cls._family:
-                prefix = f"{OPTIMIZER}.{cls._family}."
-                raise ValueError(f"{cls.__name__} is a '{cls._family}', its type must start with '{prefix}', got '{type}'")
-            if type in Optimizer._registry:
-                raise ValueError(f"optimizer type '{type}' already registered")
-            cls._type = type
-            cls._family = family
-            Optimizer._registry[type] = cls
-
     def __init__(self, modules: dict[str, Module]):
         self.steps: int = 0
         self.state: dict[str, Any] = dict()
@@ -69,39 +46,7 @@ class Optimizer(ABC):
                     "regularized": param_name in module.regularized
                 })
 
-    def __repr__(self) -> str:
-        args = ", ".join(f"{k}={v!r}" for k, v in self.get_config().items())
-        return f"{self.__class__.__name__}({args})"
-
-    # ------------------------------------------------------------------ identity
-
-    @property
-    def type(self) -> str:
-        """Class lineage, e.g. "optimizer.gradient.stochastic_gradient_descent"."""
-        return self._type
-
-    @property
-    def root(self) -> str:
-        """Root of the hierarchy: the first segment of type, always "optimizer"."""
-        return self._root
-
-    @property
-    def family(self) -> str:
-        """Family of the optimizer: the second segment of type (gradient, gradient_free)."""
-        return self._family
-
-    @classmethod
-    def from_type(cls, key: str) -> "type[Optimizer]":
-        """Returns the class registered under key."""
-        if key not in Optimizer._registry:
-            raise KeyError(f"unknown optimizer type '{key}', available: {sorted(Optimizer._registry)}")
-        return Optimizer._registry[key]
-
     # ------------------------------------------------------------------ config and state
-
-    def get_config(self) -> dict[str, Any]:
-        """JSON-serializable constructor arguments, modules excluded (override in subclasses)."""
-        return dict()
 
     def get_state(self) -> dict[str, Any]:
         """Deep copy of the training state: {"steps": int, "state": dict}."""

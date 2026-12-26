@@ -5,10 +5,10 @@ from typing import Any
 import numpy as np
 
 from blazey.dtype import DTYPE
-from blazey.registry import MODULE, MODULE_FAMILIES, parse_type
+from blazey.registry import MODULE, Registrable
 
 
-class Module(ABC):
+class Module(Registrable, ABC, root=MODULE):
     """
     Base node of the computational graph.
 
@@ -40,32 +40,10 @@ class Module(ABC):
     `function` (forward math) and `gradients` (input gradients + parameter gradients accumulation).
     """
 
-    _registry: dict[str, type["Module"]] = dict()
     _ids = count()
-
-    _type: str = MODULE
-    _root: str = MODULE
-    _family: str = MODULE
 
     _n_inputs: int | None = 1
     _is_sink: bool = False
-
-    def __init_subclass__(cls, type: str | None = None, **kwargs):
-        super().__init_subclass__(**kwargs)
-        # A base class may fix the family of its subclasses (e.g. Layer sets _family = "layer")
-        if cls._family != MODULE and cls._family not in MODULE_FAMILIES:
-            raise ValueError(f"{cls.__name__}._family must be one of {list(MODULE_FAMILIES)}, got '{cls._family}'")
-
-        if type is not None:
-            _, family, _ = parse_type(type, MODULE)
-            if cls._family != MODULE and family != cls._family:
-                prefix = f"{MODULE}.{cls._family}."
-                raise ValueError(f"{cls.__name__} is a '{cls._family}', its type must start with '{prefix}', got '{type}'")
-            if type in Module._registry:
-                raise ValueError(f"module type '{type}' already registered")
-            cls._type = type
-            cls._family = family
-            Module._registry[type] = cls
 
     def __init__(self, name: str | None = None):
         self._id: int = next(Module._ids)
@@ -107,21 +85,6 @@ class Module(ABC):
         self._name = name
 
     @property
-    def type(self) -> str:
-        """Class lineage, e.g. "module.layer.linear"."""
-        return self._type
-
-    @property
-    def root(self) -> str:
-        """Root of the hierarchy: the first segment of type, always "module"."""
-        return self._root
-
-    @property
-    def family(self) -> str:
-        """Family of the module: the second segment of type (layer, activation, flow, loss)."""
-        return self._family
-
-    @property
     def is_training(self) -> bool:
         """Whether forward caches inputs and outputs for backward."""
         return self._is_training
@@ -130,11 +93,6 @@ class Module(ABC):
     def has_params(self) -> bool:
         """Whether the module owns trainable parameters."""
         return len(self.params) > 0
-
-    @classmethod
-    def from_type(cls, key: str) -> "type[Module]":
-        """Returns the class registered under key (used to rebuild a saved model)."""
-        return Module._registry[key]
 
     # ------------------------------------------------------------------ math (to implement)
 
@@ -151,10 +109,6 @@ class Module(ABC):
         dy is None for losses (they are the source of backpropagation).
         """
         pass
-
-    def get_config(self) -> dict[str, Any]:
-        """JSON-serializable constructor arguments (override in subclasses)."""
-        return dict()
 
     # ------------------------------------------------------------------ graph
 
