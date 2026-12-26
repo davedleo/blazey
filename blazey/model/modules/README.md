@@ -18,7 +18,7 @@ Each family has an abstract base class that sets `_family`. Bases aren't registe
 |---|---|---|
 | `Layer` ([layer/layer.py](layer/layer.py)) | `layer` | `Linear`, `BatchNormalization` |
 | `Activation` ([activation/activation.py](activation/activation.py)) | `activation` | `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax` |
-| `Flow` ([flow/flow.py](flow/flow.py)) | `flow` | `Input`, `Output`, `Reshape` |
+| `Flow` ([flow/flow.py](flow/flow.py)) | `flow` | `Input`, `Output`, `Reshape`, `Concatenate`, `Permute`, `Slice` |
 | `Loss` ([loss/loss.py](loss/loss.py)) | `loss` | `MSE`, `CrossEntropy`, `CategoricalCrossEntropy` |
 
 ### Layers
@@ -39,8 +39,18 @@ Flows route arrays without learning.
 - `Input` is the entry point of the graph, fed by name (`Input(name="X")` receives `data["X"]`). It keeps the gradient with respect to the data in `dy`.
 - `Output` marks the arrays returned at inference. Only the ancestors of the fed sinks run, so at inference the loss branch and the target `Input` are skipped.
 - `Reshape(shape)` reshapes every sample, `(N, ...) -> (N, *shape)`: `shape` excludes the batch axis and may infer one entry with `-1`. It covers flatten (`Reshape((-1,))`), unflatten (`Reshape((28, 28))`), squeeze and unsqueeze (removing or adding 1s).
+- `Concatenate(axis=-1)` joins any number of inputs along an existing axis. Stack is a `Reshape` adding a size-1 axis to each input, then a `Concatenate` along it.
+- `Permute(axes)` reorders the axes, keeping the batch first: `Permute((0, 3, 1, 2))` turns `(N, H, W, C)` into `(N, C, H, W)`.
+- `Slice(start, stop, axis=-1)` takes `x[start:stop]` along an axis. Select is `Slice(i, i + 1)` followed by a `Reshape` dropping the axis, and a split is one `Slice` per part.
 
-All three return a read-only view: no copy (for `Reshape`, when the input is contiguous), but a module (or a user) writing into the data, a prediction or a reshaped array raises instead of corrupting the caller's array or a cached `y` that backward still needs. `Input` doesn't cast: data is converted to `float32` once, by the `Dataset`. Joining and selecting arrays (`Concatenate`, `Stack`, `Slice`, `Select`, `Add`) are the job of flows still to come.
+Axes are NumPy axes that include the batch (axis 0), and no flow acts along the batch: joining or slicing it would misalign samples and targets. `Input`, `Output`, `Reshape`, `Permute` and `Slice` return a read-only view: no copy, but a module (or a user) writing into the data, a prediction or a view raises instead of corrupting the caller's array or a cached `y` that backward still needs. `Input` doesn't cast: data is converted to `float32` once, by the `Dataset`.
+
+| Flow | Forward | Backward |
+|---|---|---|
+| `Reshape` | view (a copy if the input isn't contiguous) | view of `dy` |
+| `Concatenate` | one new array | views of `dy`, split at the input sizes |
+| `Permute` | strided view | strided view of `dy` (inverse permutation, computed once) |
+| `Slice` | view | `dy` written into one zero array of the input shape |
 
 ### Losses
 
@@ -73,7 +83,7 @@ logits.link(Softmax()).link(Output(name="probs"))  # inference: the loss branch 
 
 - `prev` is ordered: the order of the `link` calls defines the order of the arguments of `function`.
 - Duplicate edges are allowed (`a.link(add); a.link(add)` computes `a + a`).
-- Each class declares how many inputs it takes in `_n_inputs`, and `link` rejects any extra one. The default is 1 (layers, activations). The `Flow` and `Loss` bases accept any number and concrete classes narrow it: `Input` takes 0, `Output` and `Reshape` 1, the losses 2.
+- Each class declares how many inputs it takes in `_n_inputs`, and `link` rejects any extra one. The default is 1 (layers, activations). The `Flow` and `Loss` bases accept any number and concrete classes narrow it: `Input` takes 0, `Output`, `Reshape`, `Permute` and `Slice` 1, the losses 2, `Concatenate` any number.
 - Classes with `_is_sink = True` (losses, `Output`) can't feed other modules.
 - `Graph` checks the result: every module has all its declared inputs, every source is an `Input`, every branch ends in a sink, no cycles.
 
