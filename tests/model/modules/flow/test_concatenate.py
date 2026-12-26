@@ -6,7 +6,7 @@ import pytest
 from blazey.dtype import DTYPE
 from blazey.model.modules.flow import Concatenate, Flow
 from blazey.model.modules.module import Module
-from tests.gradcheck import numerical_gradient
+from tests.gradcheck import check_input_gradients
 
 
 @pytest.fixture
@@ -22,7 +22,7 @@ def test_registration():
     assert Module.from_type("module.flow.concatenate") is Concatenate
     m = Concatenate()
     assert isinstance(m, Flow) and m.family == "flow"
-    assert m._n_inputs is None
+    assert m._n_inputs is None and m._min_inputs == 2
     assert m.get_config() == {"axis": -1}
 
 
@@ -101,14 +101,8 @@ def test_gradients_are_views_of_dy(inputs):
 @pytest.mark.parametrize("axis, shapes", [(-1, [(3, 2), (3, 4)]), (1, [(2, 1, 3), (2, 2, 3), (2, 3, 3)])])
 def test_gradient_check(axis, shapes):
     rng = np.random.default_rng(3)
-    xs = [rng.normal(size=s) for s in shapes]
-    m = Concatenate(axis)
-    m.train()
-    r = rng.normal(size=m.forward(*xs).shape)
-    analytic = m.gradients(r)
-    for x, a in zip(xs, analytic):
-        numeric = numerical_gradient(lambda: float(np.sum(m.function(*xs) * r)), x)
-        assert np.abs(a - numeric).max() < 1e-6
+    errors = check_input_gradients(Concatenate(axis), [rng.normal(size=s) for s in shapes])
+    assert max(errors) < 1e-6
 
 
 def test_same_input_twice_accumulates():

@@ -60,7 +60,7 @@ def test_module_keeps_dtype_through_forward_and_backward(key):
     if key in NON_NEGATIVE:
         x = np.abs(x)
     # One array per declared input (losses take y_true and y_pred), sources and variadic flows get one
-    inputs = [x] * (module._n_inputs or 1)
+    inputs = [x] * (module._n_inputs or max(module._min_inputs, 1))
     if key == "module.loss.cross_entropy":  # targets must be distributions
         inputs[0] = np.full(shape, 1.0 / shape[-1], dtype=DTYPE)
     elif key == "module.loss.categorical_cross_entropy":  # targets are integer labels

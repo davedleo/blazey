@@ -3,19 +3,9 @@ import pytest
 
 from blazey.model import Graph
 from blazey.model.modules.activation import ReLU, Softmax
-from blazey.model.modules.flow import Flow, Input, Output
+from blazey.model.modules.flow import Add, Input, Output
 from blazey.model.modules.layer import Linear
 from blazey.model.modules.loss import CrossEntropy, MSE
-
-
-class Add(Flow, type="module.flow.add_graph_test"):
-    """Variadic flow (_n_inputs None, inherited), until the real Add exists."""
-
-    def function(self, *x: np.ndarray) -> np.ndarray:
-        return sum(x)
-
-    def gradients(self, dy: np.ndarray) -> tuple[np.ndarray, ...]:
-        return tuple(dy for _ in self.prev)
 
 
 def classifier():
@@ -161,6 +151,22 @@ def test_incomplete_module_raises():
     x.link(MSE())  # the loss needs a second input
     with pytest.raises(ValueError, match="takes 2 input"):
         Graph(x)
+
+
+def test_variadic_module_below_its_minimum_raises():
+    x = Input(name="x")
+    x.link(add := Add())  # Add takes at least 2 inputs
+    add.link(Output())
+    with pytest.raises(ValueError, match="takes at least 2 inputs, linked to 1"):
+        Graph(x)
+
+
+def test_variadic_module_at_its_minimum_is_valid():
+    x = Input(name="x")
+    x.link(add := Add())
+    x.link(add)
+    add.link(Output())
+    assert len(Graph(x)) == 3
 
 
 def test_dangling_branch_raises():

@@ -145,6 +145,8 @@ class Graph:
                 )
             if module._n_inputs is not None and len(module.prev) != module._n_inputs:
                 raise ValueError(f"{module} takes {module._n_inputs} input(s), linked to {len(module.prev)}")
+            if len(module.prev) < module._min_inputs:
+                raise ValueError(f"{module} takes at least {module._min_inputs} inputs, linked to {len(module.prev)}")
             if not module.next and not module._is_sink:
                 raise ValueError(f"{module} feeds nothing: end every branch with an Output or a loss")
 

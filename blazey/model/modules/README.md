@@ -18,7 +18,7 @@ Each family has an abstract base class that sets `_family`. Bases aren't registe
 |---|---|---|
 | `Layer` ([layer/layer.py](layer/layer.py)) | `layer` | `Linear`, `BatchNormalization` |
 | `Activation` ([activation/activation.py](activation/activation.py)) | `activation` | `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax` |
-| `Flow` ([flow/flow.py](flow/flow.py)) | `flow` | `Input`, `Output`, `Reshape`, `Concatenate`, `Permute`, `Slice` |
+| `Flow` ([flow/flow.py](flow/flow.py)) | `flow` | `Input`, `Output`, `Reshape`, `Concatenate`, `Permute`, `Slice`, `Add`, `Multiply` |
 | `Loss` ([loss/loss.py](loss/loss.py)) | `loss` | `MSE`, `CrossEntropy`, `CategoricalCrossEntropy` |
 
 ### Layers
@@ -55,6 +55,8 @@ Flows route arrays without learning.
 - `Concatenate(axis=-1)` joins any number of inputs along an existing axis. Stack is a `Reshape` adding a size-1 axis to each input, then a `Concatenate` along it.
 - `Permute(axes)` reorders the axes, keeping the batch first: `Permute((0, 3, 1, 2))` turns `(N, H, W, C)` into `(N, C, H, W)`.
 - `Slice(start, stop, axis=-1)` takes `x[start:stop]` along an axis. Select is `Slice(i, i + 1)` followed by a `Reshape` dropping the axis, and a split is one `Slice` per part.
+- `Add(weights=None)` is the weighted sum of two or more inputs, `w0 * x0 + w1 * x1 + ...` (all weights 1 by default). It covers sum, subtraction (`weights=(1, -1)`), mean (`(0.5, 0.5)`) and weighted sums.
+- `Multiply()` is the element-wise product of two or more inputs (gating, masks). Divide is a `Reciprocal` followed by a `Multiply`.
 
 Axes are NumPy axes that include the batch (axis 0), and no flow acts along the batch: joining or slicing it would misalign samples and targets. `Input`, `Output`, `Reshape`, `Permute` and `Slice` return a read-only view: no copy, but a module (or a user) writing into the data, a prediction or a view raises instead of corrupting the caller's array or a cached `y` that backward still needs. `Input` doesn't cast: data is converted to `float32` once, by the `Dataset`.
 
@@ -64,6 +66,8 @@ Axes are NumPy axes that include the batch (axis 0), and no flow acts along the 
 | `Concatenate` | one new array | views of `dy`, split at the input sizes |
 | `Permute` | strided view | strided view of `dy` (inverse permutation, computed once) |
 | `Slice` | view | `dy` written into one zero array of the input shape |
+| `Add` | one new array, weights 1 and -1 without scaling | one array per distinct weight (weight 1 shares `dy` itself) |
+| `Multiply` | one new array | prefix and suffix products: O(n) multiplications, no division |
 
 ### Losses
 
@@ -96,7 +100,7 @@ logits.link(Softmax()).link(Output(name="probs"))  # inference: the loss branch 
 
 - `prev` is ordered: the order of the `link` calls defines the order of the arguments of `function`.
 - Duplicate edges are allowed (`a.link(add); a.link(add)` computes `a + a`).
-- Each class declares how many inputs it takes in `_n_inputs`, and `link` rejects any extra one. The default is 1 (layers, activations). The `Flow` and `Loss` bases accept any number and concrete classes narrow it: `Input` takes 0, `Output`, `Reshape`, `Permute` and `Slice` 1, the losses 2, `Concatenate` any number.
+- Each class declares how many inputs it takes in `_n_inputs`, and `link` rejects any extra one. The default is 1 (layers, activations). The `Flow` and `Loss` bases accept any number and concrete classes narrow it: `Input` takes 0, `Output`, `Reshape`, `Permute` and `Slice` 1, the losses 2. Variadic classes (`_n_inputs = None`) can declare a minimum in `_min_inputs`, checked when the model is built: `Concatenate`, `Add` and `Multiply` take at least 2.
 - Classes with `_is_sink = True` (losses, `Output`) can't feed other modules.
 - `Graph` checks the result: every module has all its declared inputs, every source is an `Input`, every branch ends in a sink, no cycles.
 

@@ -8,7 +8,7 @@ from .flow import Flow
 
 class Concatenate(Flow, type="module.flow.concatenate"):
     """
-    Joins any number of inputs along an existing axis: (N, 3) + (N, 5) -> (N, 8) with axis = -1. The inputs
+    Joins two or more inputs along an existing axis: (N, 3) + (N, 5) -> (N, 8) with axis = -1. The inputs
     must match on every other axis, and the batch axis (0) can't be the joining one.
     Stack is a Reshape adding a size-1 axis to each input, then a Concatenate along it.
 
@@ -17,6 +17,7 @@ class Concatenate(Flow, type="module.flow.concatenate"):
     """
 
     _n_inputs: int | None = None
+    _min_inputs: int = 2
 
     def __init__(self, axis: int = -1, name: str | None = None):
         if isinstance(axis, bool) or not isinstance(axis, Integral):

@@ -26,6 +26,7 @@ class Module(Registrable, ABC, root=MODULE):
         - next: consumers of the output, each one sends back a gradient contribution
         - _n_inputs: number of inputs a class accepts, declared by the class (1 by default, None for any
           number), enforced by link. The model checks that every module is fully linked
+        - _min_inputs: minimum number of inputs when _n_inputs is None (e.g. 2 for Add), checked by the model
         - _is_sink: declared by classes that can't feed other modules (losses, Output), enforced by link
 
     Backpropagation (modules visited in reverse topological order):
@@ -43,6 +44,7 @@ class Module(Registrable, ABC, root=MODULE):
     _ids = count()
 
     _n_inputs: int | None = 1
+    _min_inputs: int = 0
     _is_sink: bool = False
 
     def __init__(self, name: str | None = None):
