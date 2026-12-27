@@ -30,20 +30,22 @@ Layers hold trainable parameters. `Layer` adds `self.cache` for the intermediate
 
 ### Activations
 
-Functions of one input, element-wise or per axis, usually without parameters. The family holds both the classic activations and the math functions: `Tanh` is a math function too.
+Functions of one input, element-wise or per axis, usually without parameters. The family holds both the classic activations and the math functions: `Tanh` is a math function too. The output has the input's shape, except for `GLU`, which halves its axis.
 
 - **Activations:**
 
   | Group | Activations |
   |---|---|
-  | ReLU family | `ReLU`, `LeakyReLU(alpha)`, `PReLU(num_parameters, init)` (learnable slope), `ELU(alpha, scale)`, `SELU` |
-  | smooth | `GELU(approximate=False)`, `SiLU(beta=1)` (Swish), `Mish`, `Softplus(beta=1)` |
-  | piecewise linear | `Clip(low, high)` (Hardtanh by default), `ReLU6`, `Hardsigmoid`, `Hardswish` |
-  | squashing | `Sigmoid`, `LogSigmoid`, `Tanh` |
-  | normalizing (per axis) | `Softmax(axis=-1)`, `LogSoftmax(axis=-1)` |
+  | ReLU family | `ReLU`, `LeakyReLU(alpha)`, `PReLU(num_parameters, init)` (learnable slope), `RReLU(lower, upper)` (random slope), `ELU(alpha, scale)`, `SELU`, `CELU(alpha)` |
+  | smooth | `GELU(approximate=False)`, `SiLU(beta=1)`, `Swish(beta=1)`, `Mish`, `Softplus(beta=1)`, `Snake(alpha=1)` |
+  | piecewise linear | `Clip(low, high)`, `Hardtanh(low, high)`, `ReLU6`, `Hardsigmoid`, `Hardswish` |
+  | thresholding | `Threshold(threshold, value)`, `Hardshrink(threshold)`, `Softshrink(threshold)` |
+  | squashing | `Sigmoid`, `LogSigmoid`, `Tanh`, `Softsign`, `Tanhshrink` |
+  | local and periodic | `Gaussian` (element-wise RBF), `Sin(omega=1)`, `Cos(omega=1)` |
+  | per axis | `Softmax(axis=-1)`, `LogSoftmax(axis=-1)`, `Softmin(axis=-1)`, `GLU(axis=-1, activation)` |
 
-  Named special cases are thin subclasses with fixed arguments: `SELU` is an `ELU`, `ReLU6` a `Clip(0, 6)`. Softmax normalizes along `axis` (the last one by default, the classes); losses fuse it, so it belongs to the inference branch only. `LogSoftmax` and `LogSigmoid` are the stable versions of `Log` after `Softmax` or `Sigmoid`, which underflow to `-inf`. `PReLU` is the only activation with a parameter: one slope, or one per feature of the last axis, not regularized. NumPy has no `erf`, so the exact `GELU` uses a rational fit of `erfc` (relative error below `1.2e-7`, accurate in the tails).
-- **Math:** `Exp`, `Log(eps)`, `Abs`, `Reciprocal(eps)`, `Power(p, eps)`. `Power` covers square (`p = 2`) and square root (`p = 0.5`). Combined with the flows they cover the rest of the algebra: divide is `Reciprocal` then `Multiply`.
+  Named special cases and aliases are thin subclasses: `SELU` is an `ELU` with fixed constants, `ReLU6` a `Clip(0, 6)`, and `Hardtanh`, `Swish` and `Softmin` are `Clip`, `SiLU` and `Softmax` under their usual names (`Softmin` negates its input). `GLU` splits its input in halves `a, b` along `axis` and returns `a * activation(b)`: `Sigmoid` (the default) gives GLU, `SiLU` SwiGLU, `GELU` GeGLU. The activation is given as an instance, a type or a config, saved in `GLU`'s config, and isn't a graph node, so `GLU` forwards `train`, `eval` and `clear` to it. `RReLU` draws one slope per element in training (global NumPy generator, seeded by `np.random.seed`) and uses their mean in eval. Softmax normalizes along `axis` (the last one by default, the classes); losses fuse it, so it belongs to the inference branch only. `LogSoftmax` and `LogSigmoid` are the stable versions of `Log` after `Softmax` or `Sigmoid`, which underflow to `-inf`. `PReLU` is the only activation with a parameter: one slope, or one per feature of the last axis, not regularized. NumPy has no `erf`, so the exact `GELU` uses a rational fit of `erfc` (relative error below `1.2e-7`, accurate in the tails).
+- **Math:** `Exp`, `Log(eps)`, `Abs`, `Reciprocal(eps)`, `Power(p, eps)`, `Logit(eps)` (the inverse of `Sigmoid`). `Power` covers square (`p = 2`) and square root (`p = 0.5`). Combined with the flows they cover the rest of the algebra: divide is `Reciprocal` then `Multiply`.
 
 Functions undefined or singular at 0 take an `eps` that keeps forward and backward finite there, `1e-7` by default (`eps=0` gives the plain function):
 
@@ -52,6 +54,7 @@ Functions undefined or singular at 0 take an `eps` that keeps forward and backwa
 | `Log` | `ln(x + eps)`, for `x >= 0` | `ln(eps)`, derivative `1 / eps` |
 | `Reciprocal` | `1 / (x + eps * sign(x))`, sign kept | `±1 / eps`, so `\|y\| <= 1 / eps` everywhere |
 | `Power` | `(x + eps * sign(x))^p`, for `x >= 0` if `p` isn't an integer | finite; `eps` defaults to `1e-7` only when `p < 1` (singular at 0), else 0 |
+| `Logit` | `ln(z / (1 - z))`, `z` = `x` clipped to `[eps, 1 - eps]` | `ln(eps / (1 - eps))`, derivative 0 where clipped; singular at 0 and 1, so it clips instead of shifting, and `eps` defaults to `1e-6` (`1 - 1e-7` rounds to 1 in float32) |
 
 `Exp` overflows to `inf` for `x > 88` in float32. `Power` uses Python's `**`, which takes NumPy's fast paths for `p = 2` and `0.5` (about 10x faster than other exponents), and its backward avoids a second power when it can (`y / base` when `eps > 0`, `base` itself when `p = 2`). `Reciprocal` stays separate because `** -1` has no fast path: it is about 5x faster than `Power(-1)`.
 

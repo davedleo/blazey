@@ -20,6 +20,8 @@ MODULE_SPECS = {
     "module.flow.permute": (lambda cls: cls((0, 2, 1)), (4, 5, 3)),
     "module.flow.slice": (lambda cls: cls(1, 3), (4, 5)),
     "module.activation.power": (lambda cls: cls(1.5), (4, 5)),
+    "module.activation.threshold": (lambda cls: cls(0.1, -2.0), (4, 5)),
+    "module.activation.glu": (lambda cls: cls(), (4, 6)),
 }
 # Modules defined for x >= 0 only, fed |x|
 NON_NEGATIVE = {"module.activation.log", "module.activation.power"}
