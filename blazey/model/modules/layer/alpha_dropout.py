@@ -1,4 +1,3 @@
-# alpha_dropout.py
 import numpy as np
 
 from .dropout import Dropout
@@ -8,6 +7,15 @@ ALPHA = -1.7580993408473766  # SELU's negative saturation, -scale * alpha
 
 
 class AlphaDropout(Dropout, type="module.layer.alpha_dropout"):
+    """
+    Dropout for SELU networks (Klambauer et al., 2017): dropped units are set to SELU's saturation value instead
+    of 0, then the affine map a * x + b restores zero mean and unit variance (for standardized inputs), which
+    plain dropout would break. Eval is the identity. shared_axes as in Dropout.
+
+        a = ((1 - p) * (1 + p * ALPHA^2))^(-1/2),  b = -a * ALPHA * p
+
+    Derivative: dy * a where kept, 0 where dropped: Dropout's gradients, with the cached mask a * keep.
+    """
 
     def function(self, x: np.ndarray) -> np.ndarray:
         if not self.is_training or self.p == 0.0:
@@ -21,7 +29,7 @@ class AlphaDropout(Dropout, type="module.layer.alpha_dropout"):
         mask *= a
         self.cache["mask"] = mask
 
-        y = np.where(keep, x, ALPHA)
+        y = np.where(keep, x, ALPHA)  # keep is broadcast over the shared axes
         y *= a
         y += b
         return y

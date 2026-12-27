@@ -16,7 +16,7 @@ Each family has an abstract base class that sets `_family`. Bases aren't registe
 
 | Base | Family | Implemented |
 |---|---|---|
-| `Layer` ([layer/layer.py](layer/layer.py)) | `layer` | `Linear`, `Bilinear`, `BatchNormalization` |
+| `Layer` ([layer/layer.py](layer/layer.py)) | `layer` | `Linear`, `Bilinear`, `BatchNormalization`, `Dropout` |
 | `Activation` ([activation/activation.py](activation/activation.py)) | `activation` | `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax` |
 | `Flow` ([flow/flow.py](flow/flow.py)) | `flow` | `Input`, `Output`, `Reshape`, `Concatenate`, `Permute`, `Slice`, `Add`, `Multiply` |
 | `Loss` ([loss/loss.py](loss/loss.py)) | `loss` | `MSE`, `CrossEntropy`, `CategoricalCrossEntropy` |
@@ -28,6 +28,17 @@ Layers are the modules with structure beyond element-wise: they may hold trainab
 - `Linear(in_features, out_features, use_bias=True, w_init=..., b_init=...)`: `y = x @ w + b` on the last axis, any leading axes. The weights are regularized, the bias isn't.
 - `Bilinear(in1_features, in2_features, out_features, use_bias=True, w_init=..., b_init=...)`: two inputs with the same leading axes, `y[k] = x1 @ w[:, :, k] @ x2 + b[k]`, linked in that order. `w` has shape `(in1, in2, out)` but is initialized and multiplied as the 2-d view `(in1, in2 * out)`, so the fans match torch (`fan_in = in1`) and every contraction is one matmul.
 - `BatchNormalization(num_features, mu, eps)`: batch statistics in training, running statistics (buffers) in evaluation.
+- **Dropout** (inverted, as torch): in training each unit is zeroed with probability `p` (`0 <= p < 1`) and the kept ones are scaled by `1 / (1 - p)`, so every unit keeps its expected value and eval returns the input itself. Masks come from the global NumPy generator (`np.random.seed`), are cached in their reduced shape and broadcast in forward and backward (`dy * mask`); `p = 0` skips the draws.
+
+  `shared_axes` lists the axes along which one draw is shared (size 1 in the mask), so the dropped unit is everything along them; the batch axis is never shared:
+
+  | Layer | Dropped unit | Mask for `(N, C, H, W)` |
+  |---|---|---|
+  | `Dropout(p, shared_axes=())` | one value (default), or everything along `shared_axes`: `(1,)` on `(N, T, F)` is locked dropout for RNNs | `(N, C, H, W)` |
+  | `Dropout1d/2d/3d(p)` | one channel of one sample, for `(N, C, L)`, `(N, C, H, W)`, `(N, C, D, H, W)` (checked) | `(N, C, 1, 1)` |
+  | `DropPath(p)` | one whole sample, any dimensions: stochastic depth on residual branches, `x + DropPath(f(x))` | `(N, 1, 1, 1)` |
+  | `AlphaDropout(p, shared_axes=())` | as `Dropout`, but dropped units take SELU's saturation value and an affine map keeps mean 0 and variance 1 (SELU networks) | `(N, C, H, W)` |
+  | `FeatureAlphaDropout(p)` | one channel, alpha-style, any number of spatial axes | `(N, C, 1, 1)` |
 
 ### Activations
 

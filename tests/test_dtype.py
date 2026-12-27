@@ -17,6 +17,9 @@ MODULE_SPECS = {
     "module.layer.linear": (lambda cls: cls(5, 3), (4, 5)),
     "module.layer.batch_normalization": (lambda cls: cls(5), (4, 5)),
     "module.layer.bilinear": (lambda cls: cls(5, 5, 3), (4, 5)),  # both inputs get the same (4, 5) array
+    "module.layer.dropout1d": (lambda cls: cls(), (4, 5, 3)),
+    "module.layer.dropout2d": (lambda cls: cls(), (4, 5, 3, 3)),
+    "module.layer.dropout3d": (lambda cls: cls(), (4, 5, 3, 3, 2)),
     "module.flow.reshape": (lambda cls: cls((5, 1)), (4, 5)),
     "module.flow.permute": (lambda cls: cls((0, 2, 1)), (4, 5, 3)),
     "module.flow.slice": (lambda cls: cls(1, 3), (4, 5)),

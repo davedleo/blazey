@@ -1,4 +1,3 @@
-# feature_alpha_dropout.py
 from typing import Any
 
 import numpy as np
@@ -7,6 +6,7 @@ from .alpha_dropout import AlphaDropout
 
 
 class FeatureAlphaDropout(AlphaDropout, type="module.layer.feature_alpha_dropout"):
+    """AlphaDropout of whole channels of (N, C, *spatial), any number of spatial axes: for SELU conv nets."""
 
     def __init__(self, p: float = 0.5, name: str | None = None):
         super().__init__(p, name=name)

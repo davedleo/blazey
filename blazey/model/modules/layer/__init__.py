@@ -24,5 +24,5 @@ __all__ = [
     "Dropout3d",
     "DropPath",
     "AlphaDropout",
-    "FeatureAlphaDropout"
+    "FeatureAlphaDropout",
 ]
