@@ -23,7 +23,7 @@ Each family has an abstract base class that sets `_family`. Bases aren't registe
 
 ### Layers
 
-Layers hold trainable parameters. `Layer` adds `self.cache` for the intermediate results that `gradients` needs beyond the cached `x` and `y`: it is filled only during a training forward and emptied by `clear()`.
+Layers are the modules with structure beyond element-wise: they may hold trainable parameters (`Linear`), draw randomness (`Dropout`) or behave differently in training and eval (`BatchNormalization`). `Layer` adds `self.cache` for the intermediate results that `gradients` needs beyond the cached `x` and `y`: it is filled only during a training forward and emptied by `clear()`.
 
 - `Linear(in_features, out_features, use_bias=True, w_init=..., b_init=...)`: `y = x @ w + b` on the last axis, any leading axes. The weights are regularized, the bias isn't.
 - `BatchNormalization(num_features, mu, eps)`: batch statistics in training, running statistics (buffers) in evaluation.

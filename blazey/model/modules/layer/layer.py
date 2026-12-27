@@ -5,7 +5,8 @@ from blazey.model.modules.module import Module
 
 class Layer(Module):
     """
-    Base class of the modules that hold trainable parameters (family "layer").
+    Base class of the modules with structure beyond element-wise (family "layer"): they may hold trainable
+    parameters (Linear), draw randomness (Dropout) or behave differently in training and eval (BatchNormalization).
 
     Cache:
         Intermediate results needed by gradients (beyond the x and y cached by Module) are stored in
