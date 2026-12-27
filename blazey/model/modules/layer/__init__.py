@@ -3,15 +3,14 @@ from .layer import Layer
 from .linear import Linear
 from .bilinear import Bilinear
 from .batch_normalization import BatchNormalization
-from .dropout import Dropout
-from .drop_path import DropPath
-from .alpha_dropout import AlphaDropout
-# __init__.py additions
 from .layer_normalization import LayerNormalization
 from .rms_normalization import RMSNormalization
 from .group_normalization import GroupNormalization
 from .instance_normalization import InstanceNormalization
 from .local_response_normalization import LocalResponseNormalization
+from .dropout import Dropout
+from .drop_path import DropPath
+from .alpha_dropout import AlphaDropout
 
 
 __all__ = [
@@ -20,6 +19,11 @@ __all__ = [
     "Linear",
     "Bilinear",
     "BatchNormalization",
+    "LayerNormalization",
+    "RMSNormalization",
+    "GroupNormalization",
+    "InstanceNormalization",
+    "LocalResponseNormalization",
     "Dropout",
     "DropPath",
     "AlphaDropout",

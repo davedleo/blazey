@@ -19,7 +19,7 @@ class BatchNormalization(Layer, type="module.layer.batch_normalization"):
           running = (1 - mu) * running + mu * batch (unbiased variance)
         - eval: running statistics, folded into a single scale and shift
 
-    Parameters: w (ones), b (zeros). Buffers: running_mean (zeros), running_var (ones).
+    Parameters (if affine): w (ones), b (zeros), not regularized. Buffers: running_mean (zeros), running_var (ones).
     """
 
     def __init__(
@@ -27,18 +27,23 @@ class BatchNormalization(Layer, type="module.layer.batch_normalization"):
             num_features: int,
             mu: float = 0.1,
             eps: float = 1e-5,
+            affine: bool = True,
             name: str | None = None
     ):
         if not 0.0 < mu <= 1.0:  # with mu = 0 the running statistics never update
             raise ValueError(f"mu must be in (0, 1], got {mu}")
+        if not isinstance(affine, bool):
+            raise TypeError(f"affine must be a bool, got {affine!r}")
 
         super().__init__(name)
         self.num_features = num_features
         self.mu = mu
         self.eps = eps
+        self.affine = affine
 
-        self.add_param("w", np.ones(num_features))
-        self.add_param("b", np.zeros(num_features))
+        if self.affine:
+            self.add_param("w", np.ones(num_features))
+            self.add_param("b", np.zeros(num_features))
         self.add_buffer("running_mean", np.zeros(num_features))
         self.add_buffer("running_var", np.ones(num_features))
 
@@ -86,14 +91,21 @@ class BatchNormalization(Layer, type="module.layer.batch_normalization"):
         self.cache["x_hat"] = x_hat
         self.cache["inv_std"] = inv_std
 
+        if not self.affine:
+            return x_hat
+
         y = self._expand(self.params["w"], x.ndim) * x_hat
         y += self._expand(self.params["b"], x.ndim)
         return y
 
     def _function_eval(self, x: np.ndarray) -> np.ndarray:
         """Normalizes with the running statistics: w * (x - mean) / std + b folded into x * scale + shift."""
-        scale = self.params["w"] / np.sqrt(self.buffers["running_var"] + self.eps)
-        shift = self.params["b"] - self.buffers["running_mean"] * scale
+        scale = 1.0 / np.sqrt(self.buffers["running_var"] + self.eps)
+        if self.affine:
+            scale *= self.params["w"]
+        shift = -self.buffers["running_mean"] * scale
+        if self.affine:
+            shift += self.params["b"]
 
         y = x * self._expand(scale, x.ndim)
         y += self._expand(shift, x.ndim)
@@ -110,12 +122,16 @@ class BatchNormalization(Layer, type="module.layer.batch_normalization"):
         sum_dy = dy.sum(axis=axes)
         sum_dy_x_hat = (dy * x_hat).sum(axis=axes)
 
-        self.grads["w"] += sum_dy_x_hat
-        self.grads["b"] += sum_dy
+        if self.affine:
+            self.grads["w"] += sum_dy_x_hat
+            self.grads["b"] += sum_dy
 
-        # dL/dx = w * inv_std / m * (m * dy - sum(dy) - x_hat * sum(dy * x_hat))
-        scale = self._expand(self.params["w"] * inv_std / m, dy.ndim)
+        # dL/dx = w * inv_std / m * (m * dy - sum(dy) - x_hat * sum(dy * x_hat)), w = 1 without affine
+        scale = inv_std / m
+        if self.affine:
+            scale = scale * self.params["w"]
+        scale = self._expand(scale, dy.ndim)
         return scale * (m * dy - self._expand(sum_dy, dy.ndim) - x_hat * self._expand(sum_dy_x_hat, dy.ndim))
 
     def get_config(self) -> dict[str, Any]:
-        return {"num_features": self.num_features, "mu": self.mu, "eps": self.eps}
+        return {"num_features": self.num_features, "mu": self.mu, "eps": self.eps, "affine": self.affine}

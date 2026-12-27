@@ -1,4 +1,3 @@
-# layer_normalization.py
 from typing import Any
 
 import numpy as np
@@ -7,7 +6,17 @@ from .layer import Layer
 
 
 class LayerNormalization(Layer, type="module.layer.layer_normalization"):
-    
+    """
+    Ba et al. (2016): normalizes each sample over its last axes (normalized_shape), then applies an element-wise
+    affine map over those axes. Same computation in training and eval, independent of the batch.
+
+        x_hat = (x - mean) / sqrt(var + eps)     (biased variance, over the normalized axes)
+        y = w * x_hat + b
+
+    Derivative: inv_std * (g - mean(g) - x_hat * mean(g * x_hat)), g = dy * w, means over the normalized axes.
+    Parameters (if affine): w (ones), b (zeros), of shape normalized_shape, not regularized.
+    """
+
     def __init__(
             self,
             normalized_shape: int | tuple[int, ...],
@@ -15,9 +24,17 @@ class LayerNormalization(Layer, type="module.layer.layer_normalization"):
             affine: bool = True,
             name: str | None = None
     ):
+        normalized_shape = (normalized_shape,) if isinstance(normalized_shape, int) else tuple(normalized_shape)
+        if not normalized_shape or any(isinstance(n, bool) or not isinstance(n, int) or n <= 0 for n in normalized_shape):
+            raise ValueError(f"normalized_shape must be positive ints, got {normalized_shape!r}")
+        if eps <= 0:
+            raise ValueError(f"eps must be positive, got {eps}")
+        if not isinstance(affine, bool):
+            raise TypeError(f"affine must be a bool, got {affine!r}")
+
         super().__init__(name)
-        self.normalized_shape = (normalized_shape,) if isinstance(normalized_shape, int) else tuple(normalized_shape)
-        self.eps = eps
+        self.normalized_shape = normalized_shape
+        self.eps = float(eps)
         self.affine = affine
         self.axes = tuple(range(-len(self.normalized_shape), 0))
 
@@ -26,6 +43,9 @@ class LayerNormalization(Layer, type="module.layer.layer_normalization"):
             self.add_param("b", np.zeros(self.normalized_shape))
 
     def function(self, x: np.ndarray) -> np.ndarray:
+        if x.ndim <= len(self.normalized_shape) or x.shape[-len(self.normalized_shape):] != self.normalized_shape:
+            raise ValueError(f"{self} expects inputs of shape (N, ..., *{self.normalized_shape}), got {x.shape}")
+
         x_hat = x - x.mean(axis=self.axes, keepdims=True)
         inv_std = 1.0 / np.sqrt(np.mean(x_hat * x_hat, axis=self.axes, keepdims=True) + self.eps)
         x_hat *= inv_std

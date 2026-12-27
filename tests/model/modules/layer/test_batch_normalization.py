@@ -166,5 +166,32 @@ def test_eval_matches_train_on_converged_stats(rng):
 def test_config_round_trip():
     layer = BatchNormalization(3, mu=0.2, eps=1e-3)
     config = layer.get_config()
-    assert config == {"num_features": 3, "mu": 0.2, "eps": 1e-3}
+    assert config == {"num_features": 3, "mu": 0.2, "eps": 1e-3, "affine": True}
     assert BatchNormalization(**config).get_config() == config
+
+
+# ---------------------------------------------------------------------- affine
+
+
+def test_without_affine_has_no_params_and_outputs_x_hat(rng):
+    layer = BatchNormalization(3, affine=False)
+    assert layer.params == layer.grads == dict()
+    assert layer.get_config()["affine"] is False
+    layer.train()
+    y = layer.forward(rng.normal(loc=2.0, scale=3.0, size=(64, 3)))
+    np.testing.assert_allclose(y.mean(axis=0), 0.0, atol=1e-6)
+    np.testing.assert_allclose(y.std(axis=0), 1.0, atol=1e-3)
+
+
+def test_without_affine_gradients_and_eval(rng):
+    layer = BatchNormalization(3, affine=False)
+    errors = check_gradients(layer, rng.normal(size=(6, 3, 2)))
+    assert errors["x"] < 1e-6, errors
+    layer.eval()
+    x = rng.normal(size=(4, 3))
+    np.testing.assert_allclose(layer.forward(x), (x - layer.buffers["running_mean"]) / np.sqrt(layer.buffers["running_var"] + 1e-5), rtol=1e-6)
+
+
+def test_affine_must_be_a_bool():
+    with pytest.raises(TypeError):
+        BatchNormalization(3, affine=1)

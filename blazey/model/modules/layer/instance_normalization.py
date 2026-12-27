@@ -1,10 +1,14 @@
-# instance_normalization.py
 from typing import Any
 
 from .group_normalization import GroupNormalization
 
 
 class InstanceNormalization(GroupNormalization, type="module.layer.instance_normalization"):
+    """
+    Ulyanov et al. (2016): normalizes each channel of each sample over its spatial positions (style transfer,
+    generative models). GroupNormalization with one channel per group: its (N, C, spatial) view already puts each
+    channel on a contiguous last axis, as fast as a dedicated implementation. No affine map by default, as torch.
+    """
 
     def __init__(
             self,

@@ -1,4 +1,3 @@
-# rms_normalization.py
 from typing import Any
 
 import numpy as np
@@ -7,6 +6,17 @@ from .layer import Layer
 
 
 class RMSNormalization(Layer, type="module.layer.rms_normalization"):
+    """
+    Zhang & Sennrich (2019): LayerNormalization without centering and shift, each sample scaled by its root mean
+    square over the last axes (normalized_shape). Cheaper than LayerNormalization, used by modern transformers
+    (LLaMA). Same computation in training and eval.
+
+        x_hat = x / sqrt(mean(x^2) + eps)
+        y = w * x_hat
+
+    Derivative: inv_rms * (g - x_hat * mean(g * x_hat)), g = dy * w, means over the normalized axes.
+    Parameters (if affine): w (ones), of shape normalized_shape, not regularized.
+    """
 
     def __init__(
             self,
@@ -15,9 +25,17 @@ class RMSNormalization(Layer, type="module.layer.rms_normalization"):
             affine: bool = True,
             name: str | None = None
     ):
+        normalized_shape = (normalized_shape,) if isinstance(normalized_shape, int) else tuple(normalized_shape)
+        if not normalized_shape or any(isinstance(n, bool) or not isinstance(n, int) or n <= 0 for n in normalized_shape):
+            raise ValueError(f"normalized_shape must be positive ints, got {normalized_shape!r}")
+        if eps <= 0:
+            raise ValueError(f"eps must be positive, got {eps}")
+        if not isinstance(affine, bool):
+            raise TypeError(f"affine must be a bool, got {affine!r}")
+
         super().__init__(name)
-        self.normalized_shape = (normalized_shape,) if isinstance(normalized_shape, int) else tuple(normalized_shape)
-        self.eps = eps
+        self.normalized_shape = normalized_shape
+        self.eps = float(eps)
         self.affine = affine
         self.axes = tuple(range(-len(self.normalized_shape), 0))
 
@@ -25,6 +43,9 @@ class RMSNormalization(Layer, type="module.layer.rms_normalization"):
             self.add_param("w", np.ones(self.normalized_shape))
 
     def function(self, x: np.ndarray) -> np.ndarray:
+        if x.ndim <= len(self.normalized_shape) or x.shape[-len(self.normalized_shape):] != self.normalized_shape:
+            raise ValueError(f"{self} expects inputs of shape (N, ..., *{self.normalized_shape}), got {x.shape}")
+
         inv_rms = 1.0 / np.sqrt(np.mean(x * x, axis=self.axes, keepdims=True) + self.eps)
         x_hat = x * inv_rms
 

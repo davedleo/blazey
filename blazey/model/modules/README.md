@@ -16,7 +16,7 @@ Each family has an abstract base class that sets `_family`. Bases aren't registe
 
 | Base | Family | Implemented |
 |---|---|---|
-| `Layer` ([layer/layer.py](layer/layer.py)) | `layer` | `Linear`, `Bilinear`, `BatchNormalization`, `Dropout` |
+| `Layer` ([layer/layer.py](layer/layer.py)) | `layer` | `Linear`, `Bilinear`, `BatchNormalization`, `LayerNormalization`, `Dropout` |
 | `Activation` ([activation/activation.py](activation/activation.py)) | `activation` | `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax` |
 | `Flow` ([flow/flow.py](flow/flow.py)) | `flow` | `Input`, `Output`, `Reshape`, `Concatenate`, `Permute`, `Slice`, `Add`, `Multiply` |
 | `Loss` ([loss/loss.py](loss/loss.py)) | `loss` | `MSE`, `CrossEntropy`, `CategoricalCrossEntropy` |
@@ -27,7 +27,18 @@ Layers are the modules with structure beyond element-wise: they may hold trainab
 
 - `Linear(in_features, out_features, use_bias=True, w_init=..., b_init=...)`: `y = x @ w + b` on the last axis, any leading axes. The weights are regularized, the bias isn't.
 - `Bilinear(in1_features, in2_features, out_features, use_bias=True, w_init=..., b_init=...)`: two inputs with the same leading axes, `y[k] = x1 @ w[:, :, k] @ x2 + b[k]`, linked in that order. `w` has shape `(in1, in2, out)` but is initialized and multiplied as the 2-d view `(in1, in2 * out)`, so the fans match torch (`fan_in = in1`) and every contraction is one matmul.
-- `BatchNormalization(num_features, mu, eps)`: batch statistics in training, running statistics (buffers) in evaluation.
+- **Normalizations:** standardize (mean 0, variance 1, or unit root mean square), then an optional learned `affine` map (`w * x_hat + b`, `w` ones and `b` zeros at start, never regularized). They differ in the axes of the statistics:
+
+  | Layer | Statistics over | Affine parameters | Batch-dependent |
+  |---|---|---|---|
+  | `BatchNormalization(num_features, mu, eps, affine=True)` | one channel across the batch and spatial axes | per channel | yes: batch statistics in training, running statistics (buffers) in eval |
+  | `LayerNormalization(normalized_shape, eps, affine=True)` | the last axes of each sample | element-wise, `normalized_shape` | no |
+  | `RMSNormalization(normalized_shape, eps, affine=True)` | the same, root mean square only: no centering, no shift | `w` only | no |
+  | `GroupNormalization(num_groups, num_channels, eps, affine=True)` | each group of consecutive channels and the spatial axes, per sample | per channel | no |
+  | `InstanceNormalization(num_features, eps, affine=False)` | each channel's spatial axes, per sample: a `GroupNormalization` with one channel per group | per channel | no |
+  | `LocalResponseNormalization(size, alpha, beta, k)` | a window of `size` neighbouring channels: `y = x / (k + alpha / size * window_sum(x^2))^beta` | none | no |
+
+  All take channels on axis 1 (`(N, C, *spatial)`, any spatial dims) except the layer and RMS normalizations, which act on the last axes. `GroupNormalization` works on the free `(N, G, C / G * spatial)` view, so its statistics are plain means over a contiguous axis: `InstanceNormalization` inherits it with no extra cost (a dedicated implementation measured the same).
 - **Dropout** (inverted, as torch): in training each unit is zeroed with probability `p` (`0 <= p < 1`) and the kept ones are scaled by `1 / (1 - p)`, so every unit keeps its expected value and eval returns the input itself. Masks come from the global NumPy generator (`np.random.seed`), are cached in their reduced shape and broadcast in forward and backward (`dy * mask`); `p = 0` skips the draws.
 
   `shared_axes` lists the axes along which one draw is shared (size 1 in the mask), so the dropped unit is everything along them; the batch axis is never shared:
