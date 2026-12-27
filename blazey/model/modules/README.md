@@ -16,7 +16,7 @@ Each family has an abstract base class that sets `_family`. Bases aren't registe
 
 | Base | Family | Implemented |
 |---|---|---|
-| `Layer` ([layer/layer.py](layer/layer.py)) | `layer` | `Linear`, `BatchNormalization` |
+| `Layer` ([layer/layer.py](layer/layer.py)) | `layer` | `Linear`, `Bilinear`, `BatchNormalization` |
 | `Activation` ([activation/activation.py](activation/activation.py)) | `activation` | `ReLU`, `LeakyReLU`, `Sigmoid`, `Tanh`, `Softmax` |
 | `Flow` ([flow/flow.py](flow/flow.py)) | `flow` | `Input`, `Output`, `Reshape`, `Concatenate`, `Permute`, `Slice`, `Add`, `Multiply` |
 | `Loss` ([loss/loss.py](loss/loss.py)) | `loss` | `MSE`, `CrossEntropy`, `CategoricalCrossEntropy` |
@@ -26,6 +26,7 @@ Each family has an abstract base class that sets `_family`. Bases aren't registe
 Layers are the modules with structure beyond element-wise: they may hold trainable parameters (`Linear`), draw randomness (`Dropout`) or behave differently in training and eval (`BatchNormalization`). `Layer` adds `self.cache` for the intermediate results that `gradients` needs beyond the cached `x` and `y`: it is filled only during a training forward and emptied by `clear()`.
 
 - `Linear(in_features, out_features, use_bias=True, w_init=..., b_init=...)`: `y = x @ w + b` on the last axis, any leading axes. The weights are regularized, the bias isn't.
+- `Bilinear(in1_features, in2_features, out_features, use_bias=True, w_init=..., b_init=...)`: two inputs with the same leading axes, `y[k] = x1 @ w[:, :, k] @ x2 + b[k]`, linked in that order. `w` has shape `(in1, in2, out)` but is initialized and multiplied as the 2-d view `(in1, in2 * out)`, so the fans match torch (`fan_in = in1`) and every contraction is one matmul.
 - `BatchNormalization(num_features, mu, eps)`: batch statistics in training, running statistics (buffers) in evaluation.
 
 ### Activations

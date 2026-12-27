@@ -57,3 +57,30 @@ def check_input_gradients(module: Module, xs: list[np.ndarray], seed: int = 0) -
         return float(np.sum(module.function(*xs) * r))
 
     return [float(np.abs(a - numerical_gradient(loss, x)).max()) for x, a in zip(xs, analytic)]
+
+
+def check_multi_gradients(module: Module, xs: list[np.ndarray], seed: int = 0) -> dict[str, float]:
+    """
+    check_gradients for a module with several inputs and parameters (Bilinear): compares the analytic gradients
+    w.r.t. every input ("x0", "x1", ...) and every parameter with central differences of sum(y * r), r random.
+    Parameters are cast to float64 for precision. Returns the max absolute error per key.
+    """
+    for state in (module.params, module.grads):
+        for k in state:
+            state[k] = state[k].astype(np.float64)
+
+    module.train()
+    r = np.random.default_rng(seed).normal(size=module.forward(*xs).shape)
+
+    module.zero_grads()
+    dxs = module.gradients(r)
+    analytic = {f"x{i}": d for i, d in enumerate(dxs)} | {k: g.copy() for k, g in module.grads.items()}
+
+    def loss() -> float:
+        return float(np.sum(module.function(*xs) * r))
+
+    numeric = {f"x{i}": numerical_gradient(loss, x) for i, x in enumerate(xs)}
+    for k, p in module.params.items():
+        numeric[k] = numerical_gradient(loss, p)
+
+    return {k: float(np.abs(analytic[k] - numeric[k]).max()) for k in analytic}
