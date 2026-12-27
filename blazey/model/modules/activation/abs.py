@@ -11,6 +11,6 @@ class Abs(Activation, type="module.activation.abs"):
 
     def gradients(self, dy: np.ndarray) -> np.ndarray:
         (x,) = self.x
-        g = np.sign(x)
-        g *= dy
-        return g
+        gradient = np.sign(x)
+        gradient *= dy
+        return gradient

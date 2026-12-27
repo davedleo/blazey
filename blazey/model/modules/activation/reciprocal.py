@@ -22,9 +22,9 @@ class Reciprocal(Activation, type="module.activation.reciprocal"):
         return np.reciprocal(y, out=y)
 
     def gradients(self, dy: np.ndarray) -> np.ndarray:
-        g = self.y * self.y
-        g *= dy
-        return np.negative(g, out=g)
+        gradient = self.y * self.y
+        gradient *= dy
+        return np.negative(gradient, out=gradient)
 
     def get_config(self) -> dict[str, Any]:
         return {"eps": self.eps}

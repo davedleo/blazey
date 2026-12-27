@@ -39,14 +39,14 @@ class Power(Activation, type="module.activation.power"):
         (x,) = self.x
         base = self.base(x)
         if self.eps:  # base is never 0: reuse the output, a division instead of a second power
-            g = self.y / base
+            gradient = self.y / base
         elif self.p == 2.0:  # base^1, and ** 1 has no numpy fast path
-            g = base.copy()
+            gradient = base.copy()
         else:
-            g = base ** (self.p - 1.0)
-        g *= self.p
-        g *= dy
-        return g
+            gradient = base ** (self.p - 1.0)
+        gradient *= self.p
+        gradient *= dy
+        return gradient
 
     def get_config(self) -> dict[str, Any]:
         return {"p": self.p, "eps": self.eps}

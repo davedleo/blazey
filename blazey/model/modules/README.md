@@ -32,7 +32,17 @@ Layers hold trainable parameters. `Layer` adds `self.cache` for the intermediate
 
 Functions of one input, element-wise or per axis, usually without parameters. The family holds both the classic activations and the math functions: `Tanh` is a math function too.
 
-- **Activations:** `ReLU`, `LeakyReLU(alpha)`, `Sigmoid`, `Tanh`, `Softmax(axis=-1)`. Softmax normalizes along `axis` (the last one by default, the classes); losses fuse it, so it belongs to the inference branch only.
+- **Activations:**
+
+  | Group | Activations |
+  |---|---|
+  | ReLU family | `ReLU`, `LeakyReLU(alpha)`, `PReLU(num_parameters, init)` (learnable slope), `ELU(alpha, scale)`, `SELU` |
+  | smooth | `GELU(approximate=False)`, `SiLU(beta=1)` (Swish), `Mish`, `Softplus(beta=1)` |
+  | piecewise linear | `Clip(low, high)` (Hardtanh by default), `ReLU6`, `Hardsigmoid`, `Hardswish` |
+  | squashing | `Sigmoid`, `LogSigmoid`, `Tanh` |
+  | normalizing (per axis) | `Softmax(axis=-1)`, `LogSoftmax(axis=-1)` |
+
+  Named special cases are thin subclasses with fixed arguments: `SELU` is an `ELU`, `ReLU6` a `Clip(0, 6)`. Softmax normalizes along `axis` (the last one by default, the classes); losses fuse it, so it belongs to the inference branch only. `LogSoftmax` and `LogSigmoid` are the stable versions of `Log` after `Softmax` or `Sigmoid`, which underflow to `-inf`. `PReLU` is the only activation with a parameter: one slope, or one per feature of the last axis, not regularized. NumPy has no `erf`, so the exact `GELU` uses a rational fit of `erfc` (relative error below `1.2e-7`, accurate in the tails).
 - **Math:** `Exp`, `Log(eps)`, `Abs`, `Reciprocal(eps)`, `Power(p, eps)`. `Power` covers square (`p = 2`) and square root (`p = 0.5`). Combined with the flows they cover the rest of the algebra: divide is `Reciprocal` then `Multiply`.
 
 Functions undefined or singular at 0 take an `eps` that keeps forward and backward finite there, `1e-7` by default (`eps=0` gives the plain function):
