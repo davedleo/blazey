@@ -34,11 +34,11 @@ Layers are the modules with structure beyond element-wise: they may hold trainab
 
   | Layer | Dropped unit | Mask for `(N, C, H, W)` |
   |---|---|---|
-  | `Dropout(p, shared_axes=())` | one value (default), or everything along `shared_axes`: `(1,)` on `(N, T, F)` is locked dropout for RNNs | `(N, C, H, W)` |
-  | `Dropout1d/2d/3d(p)` | one channel of one sample, for `(N, C, L)`, `(N, C, H, W)`, `(N, C, D, H, W)` (checked) | `(N, C, 1, 1)` |
+  | `Dropout(p)` | one value: MLPs, transformers | `(N, C, H, W)` |
+  | `Dropout(p, shared_axes=(2, 3))` | one channel of one sample: conv nets (`(2,)` / `(2, 3, 4)` for 1d / 3d inputs, torch's `Dropout1d/2d/3d`) | `(N, C, 1, 1)` |
+  | `Dropout(p, shared_axes=(1,))` on `(N, T, F)` | one feature across all time steps: locked dropout for RNNs | — |
   | `DropPath(p)` | one whole sample, any dimensions: stochastic depth on residual branches, `x + DropPath(f(x))` | `(N, 1, 1, 1)` |
-  | `AlphaDropout(p, shared_axes=())` | as `Dropout`, but dropped units take SELU's saturation value and an affine map keeps mean 0 and variance 1 (SELU networks) | `(N, C, H, W)` |
-  | `FeatureAlphaDropout(p)` | one channel, alpha-style, any number of spatial axes | `(N, C, 1, 1)` |
+  | `AlphaDropout(p, shared_axes=())` | as `Dropout`, but dropped units take SELU's saturation value and an affine map keeps mean 0 and variance 1 (SELU networks); `shared_axes=(2, 3)` drops channels (torch's `FeatureAlphaDropout`) | `(N, C, H, W)` |
 
 ### Activations
 

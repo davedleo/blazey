@@ -11,16 +11,23 @@ class Dropout(Layer, type="module.layer.dropout"):
     and the kept ones are scaled by 1 / (1 - p), so every unit keeps its expected value and eval is the identity
     (the input itself is returned). Masks are drawn from the global numpy generator (np.random.seed).
 
-    shared_axes: the axes along which one draw is shared, never the batch axis (0). The mask has size 1 there
-    and is broadcast, so the dropped unit is everything along those axes:
-        - ()                       single values (default)
-        - (2, 3) on (N, C, H, W)   whole feature maps, one draw per image and channel (Dropout2d)
-        - (1,) on (N, T, F)        the same features at every time step (locked dropout, for RNNs)
+    shared_axes: the axes along which one draw is shared, never the batch axis (0). The mask has size 1 there and
+    is broadcast, so the dropped unit is everything along those axes. Standard settings:
+
+        network        input              shared_axes   drops                                   typical p
+        MLP            (N, F)             ()            single features                         0.2 - 0.5
+        transformer    (N, T, F)          ()            single values                           0.1
+        CNN 1d         (N, C, L)          (2,)          whole channels (torch Dropout1d)        0.1 - 0.3
+        CNN 2d         (N, C, H, W)       (2, 3)        whole feature maps (torch Dropout2d)    0.1 - 0.3
+        CNN 3d         (N, C, D, H, W)    (2, 3, 4)     whole volumes (torch Dropout3d)         0.1 - 0.3
+        RNN            (N, T, F)          (1,)          the same features at every time step    0.2 - 0.5
+                                                        (locked / variational dropout)
+
+    In conv nets neighbouring positions of a channel are correlated, so dropping single values barely
+    regularizes: whole channels must go. Whole samples are DropPath.
 
     Derivative: dy * mask, the cached 0 or 1 / (1 - p) array, broadcast.
     """
-
-    _ndim: int | None = None  # exact input dimensions, checked by subclasses for a fixed layout (Dropout2d)
 
     def __init__(
             self,
@@ -44,9 +51,6 @@ class Dropout(Layer, type="module.layer.dropout"):
 
     def mask_shape(self, x: np.ndarray) -> tuple[int, ...]:
         """x's shape with size 1 on the shared axes."""
-        if self._ndim is not None and x.ndim != self._ndim:
-            raise ValueError(f"{self} expects {self._ndim}-d inputs (N, C, *spatial), got shape {x.shape}")
-
         shape = list(x.shape)
         for axis in self.shared_axes:
             if not -x.ndim <= axis < x.ndim:

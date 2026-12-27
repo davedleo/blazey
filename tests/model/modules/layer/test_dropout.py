@@ -3,9 +3,7 @@ import pytest
 
 from blazey.dtype import DTYPE
 from blazey.model.modules.module import Module
-from blazey.model.modules.layer import (
-    AlphaDropout, Dropout, Dropout1d, Dropout2d, Dropout3d, DropPath, FeatureAlphaDropout, Layer,
-)
+from blazey.model.modules.layer import AlphaDropout, Dropout, DropPath, Layer
 from blazey.model.modules.layer.alpha_dropout import ALPHA
 from tests.gradcheck import check_gradients
 
@@ -30,12 +28,12 @@ def fixed_masks(monkeypatch):
 CASES = {
     "dropout": (lambda: Dropout(0.3), (4, 5)),
     "dropout_shared": (lambda: Dropout(0.3, shared_axes=(1,)), (2, 4, 3)),
-    "dropout1d": (lambda: Dropout1d(0.3), (2, 3, 4)),
-    "dropout2d": (lambda: Dropout2d(0.3), (2, 3, 2, 2)),
-    "dropout3d": (lambda: Dropout3d(0.3), (2, 3, 2, 2, 2)),
+    "dropout_channels_1d": (lambda: Dropout(0.3, shared_axes=(2,)), (2, 3, 4)),
+    "dropout_channels_2d": (lambda: Dropout(0.3, shared_axes=(2, 3)), (2, 3, 2, 2)),
+    "dropout_channels_3d": (lambda: Dropout(0.3, shared_axes=(2, 3, 4)), (2, 3, 2, 2, 2)),
     "drop_path": (lambda: DropPath(0.3), (4, 3, 2)),
     "alpha_dropout": (lambda: AlphaDropout(0.3), (4, 5)),
-    "feature_alpha_dropout": (lambda: FeatureAlphaDropout(0.3), (2, 3, 2, 2)),
+    "alpha_dropout_channels": (lambda: AlphaDropout(0.3, shared_axes=(2, 3)), (2, 3, 2, 2)),
 }
 
 
@@ -55,8 +53,7 @@ def train_forward(layer, x):
 @pytest.mark.parametrize(
     "cls, name",
     [
-        (Dropout, "dropout"), (Dropout1d, "dropout1d"), (Dropout2d, "dropout2d"), (Dropout3d, "dropout3d"),
-        (DropPath, "drop_path"), (AlphaDropout, "alpha_dropout"), (FeatureAlphaDropout, "feature_alpha_dropout"),
+        (Dropout, "dropout"), (DropPath, "drop_path"), (AlphaDropout, "alpha_dropout"),
     ],
 )
 def test_registration(cls, name):
@@ -153,7 +150,7 @@ def test_gradient_reuses_the_forward_mask(rng):
 
 
 def test_mask_is_cached_in_the_reduced_shape():
-    layer = Dropout2d(0.5)
+    layer = Dropout(0.5, shared_axes=(2, 3))
     train_forward(layer, np.ones((2, 3, 4, 5)))
     assert layer.cache["mask"].shape == (2, 3, 1, 1)
 
@@ -167,9 +164,9 @@ def _units_are_all_or_nothing(y, axes):
 @pytest.mark.parametrize(
     "layer, shape, axes",
     [
-        (Dropout1d(0.5), (8, 6, 10), (2,)),
-        (Dropout2d(0.5), (8, 6, 4, 4), (2, 3)),
-        (Dropout3d(0.5), (4, 6, 3, 3, 3), (2, 3, 4)),
+        (Dropout(0.5, shared_axes=(2,)), (8, 6, 10), (2,)),
+        (Dropout(0.5, shared_axes=(2, 3)), (8, 6, 4, 4), (2, 3)),
+        (Dropout(0.5, shared_axes=(2, 3, 4)), (4, 6, 3, 3, 3), (2, 3, 4)),
         (Dropout(0.5, shared_axes=(1,)), (8, 10, 6), (1,)),  # locked dropout: same features at every step
         (Dropout(0.5, shared_axes=(-1, 1)), (8, 5, 3, 4), (1, 3)),
         (DropPath(0.5), (16, 3, 4, 2), (1, 2, 3)),
@@ -183,7 +180,7 @@ def test_shared_units_are_dropped_together(layer, shape, axes):
 
 
 def test_channels_are_drawn_per_sample():
-    y = train_forward(Dropout2d(0.5), np.ones((64, 8, 2, 2)))
+    y = train_forward(Dropout(0.5, shared_axes=(2, 3)), np.ones((64, 8, 2, 2)))
     dropped = (y[:, :, 0, 0] == 0)
     assert not np.all(dropped == dropped[0])  # samples drop different channels
 
@@ -208,8 +205,8 @@ def test_alpha_dropout_dropped_value_and_gradient():
     np.testing.assert_allclose(layer.gradients(np.ones_like(x)), np.where(y > 0, a, 0.0))
 
 
-def test_feature_alpha_dropout_drops_whole_channels():
-    y = train_forward(FeatureAlphaDropout(0.5), np.ones((8, 6, 3, 3, 3)))
+def test_alpha_dropout_can_drop_whole_channels():
+    y = train_forward(AlphaDropout(0.5, shared_axes=(2, 3, 4)), np.ones((8, 6, 3, 3, 3)))
     assert np.array_equal(y.min(axis=(2, 3, 4)), y.max(axis=(2, 3, 4)))
 
 
@@ -236,8 +233,6 @@ def test_invalid_shared_axes_raise(shared_axes, error):
     [
         (Dropout(0.5, shared_axes=(3,), name="bad"), (2, 3), r"bad#\d+ shared axis 3 is out of range"),
         (Dropout(0.5, shared_axes=(-2,), name="bad"), (2, 3), r"bad#\d+ can't share the batch axis"),
-        (Dropout2d(0.5, name="bad"), (2, 3, 4), r"bad#\d+ expects 4-d inputs"),
-        (Dropout1d(0.5, name="bad"), (2, 3), r"bad#\d+ expects 3-d inputs"),
     ],
 )
 def test_invalid_inputs_raise_in_training(layer, shape, match):
@@ -257,11 +252,8 @@ def test_configs_round_trip(case):
 
 def test_configs():
     assert Dropout(0.2, shared_axes=(1, -1)).get_config() == {"p": 0.2, "shared_axes": [1, -1]}
-    assert Dropout2d(0.2).get_config() == {"p": 0.2}
-    assert Dropout2d(0.2).shared_axes == (2, 3)
     assert DropPath(0.1).get_config() == {"p": 0.1}
     assert AlphaDropout(0.1, shared_axes=[2]).get_config() == {"p": 0.1, "shared_axes": [2]}
-    assert FeatureAlphaDropout(0.1).get_config() == {"p": 0.1}
 
 
 # ---------------------------------------------------------------------- in a model

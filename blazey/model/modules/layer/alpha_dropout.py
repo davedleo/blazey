@@ -10,7 +10,13 @@ class AlphaDropout(Dropout, type="module.layer.alpha_dropout"):
     """
     Dropout for SELU networks (Klambauer et al., 2017): dropped units are set to SELU's saturation value instead
     of 0, then the affine map a * x + b restores zero mean and unit variance (for standardized inputs), which
-    plain dropout would break. Eval is the identity. shared_axes as in Dropout.
+    plain dropout would break. Eval is the identity. shared_axes as in Dropout, standard settings:
+
+        network          input              shared_axes   drops                                       typical p
+        SELU MLP         (N, F)             ()            single features                             0.05 - 0.1
+        SELU CNN 1d      (N, C, L)          (2,)          whole channels (torch FeatureAlphaDropout)  0.05 - 0.1
+        SELU CNN 2d      (N, C, H, W)       (2, 3)        whole feature maps                          0.05 - 0.1
+        SELU CNN 3d      (N, C, D, H, W)    (2, 3, 4)     whole volumes                               0.05 - 0.1
 
         a = ((1 - p) * (1 + p * ALPHA^2))^(-1/2),  b = -a * ALPHA * p
 
